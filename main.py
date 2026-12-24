@@ -18,12 +18,12 @@ from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.retrievers import BaseRetriever
-from langchain_groq import ChatGroq
 from langchain_huggingface import HuggingFaceEmbeddings
 from langfuse.langchain import CallbackHandler
 from pydantic import BaseModel, Field
 
 from device_utils import get_embedding_batch_size, get_embedding_device
+from models import make_answer_llm
 
 load_dotenv()
 
@@ -92,7 +92,19 @@ class DualEnsembleRetriever(BaseRetriever):
 # ==========================================
 # STARTUP: LOAD (NOT BUILD) THE INDEX
 # ==========================================
-def load_prebuilt_retriever():
+def load_embedding_function() -> HuggingFaceEmbeddings:
+    device = get_embedding_device()
+    batch_size = get_embedding_batch_size(device if isinstance(device, str) else "gpu")
+    logger.info(f"Embedding device for query-time inference: {device}")
+
+    return HuggingFaceEmbeddings(
+        model_name=EMBEDDING_MODEL,
+        model_kwargs={"device": device},
+        encode_kwargs={"normalize_embeddings": True, "batch_size": batch_size},
+    )
+
+
+def load_prebuilt_retriever(embedding_function: HuggingFaceEmbeddings):
     """
     Loads the two Chroma stores that build_index.py produced offline.
     Does NOT parse PDFs or embed anything at request-serving time —
@@ -104,16 +116,6 @@ def load_prebuilt_retriever():
                 f"Missing pre-built index at '{path}'. Run `python build_index.py` "
                 f"offline and ship the resulting directory before starting the server."
             )
-
-    device = get_embedding_device()
-    batch_size = get_embedding_batch_size(device if isinstance(device, str) else "gpu")
-    logger.info(f"Embedding device for query-time inference: {device}")
-
-    embedding_function = HuggingFaceEmbeddings(
-        model_name=EMBEDDING_MODEL,
-        model_kwargs={"device": device},
-        encode_kwargs={"normalize_embeddings": True, "batch_size": batch_size},
-    )
 
     vectorstore = Chroma(persist_directory=SMALL_DB_PATH, embedding_function=embedding_function)
     large_vectorstore = Chroma(persist_directory=LARGE_DB_PATH, embedding_function=embedding_function)
@@ -162,7 +164,7 @@ async def lifespan(app: FastAPI):
     with open("prompts.yaml", "r") as file:
         app.state.config = yaml.safe_load(file)
 
-    app.state.llm = ChatGroq(model="llama-3.1-8b-instant", temperature=0, max_tokens=2048)
+    app.state.llm = make_answer_llm()
 
     rewrite_prompt = ChatPromptTemplate.from_messages(
         [
@@ -181,7 +183,8 @@ async def lifespan(app: FastAPI):
     app.state.qa_chain = create_stuff_documents_chain(app.state.llm, qa_prompt)
 
     app.state.retriever = None  # explicit default so /health never AttributeErrors
-    app.state.retriever = load_prebuilt_retriever()
+    app.state.embedding_function = load_embedding_function()
+    app.state.retriever = load_prebuilt_retriever(app.state.embedding_function)
 
     logger.info("Server ready to accept requests.")
     yield

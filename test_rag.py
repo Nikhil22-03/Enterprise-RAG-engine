@@ -9,6 +9,7 @@ from ragas.metrics import Faithfulness, AnswerRelevancy
 # FIX 2: Import FastAPI TestClient and your app
 from fastapi.testclient import TestClient
 from main import app 
+from models import make_judge_llm
 
 def test_rag_regression_gate():
     print("\n[CI/CD] Starting RAG Regression Gate...")
@@ -19,7 +20,6 @@ def test_rag_regression_gate():
         query_rewriter = app.state.query_rewriter
         retriever = app.state.retriever
         qa_chain = app.state.qa_chain
-        llm = app.state.llm
         embedding_function = app.state.embedding_function
         
         # ==========================================
@@ -101,7 +101,7 @@ def test_rag_regression_gate():
         result = evaluate(
             dataset=dataset,
             metrics=[Faithfulness(), AnswerRelevancy(strictness=1)],
-            llm=llm, 
+            llm=make_judge_llm(),
             embeddings=embedding_function, 
             raise_exceptions=False,
             run_config=RunConfig(max_workers=1, max_retries=3) 
