@@ -39,10 +39,12 @@ EMBEDDING_MODEL = "BAAI/bge-large-en-v1.5"
 # RETRIEVER DEFINITIONS & DEDUPLICATION
 # ==========================================
 def get_char_span(doc: Document):
-    source = doc.metadata.get("source", "")
+    # start_index counts from the top of a page, not the top of the file, so
+    # two spans are only comparable when both the file and the page match.
+    page_key = (doc.metadata.get("source", ""), doc.metadata.get("page"))
     start = doc.metadata.get("start_index", None)
     end = start + len(doc.page_content) if start is not None else None
-    return source, start, end
+    return page_key, start, end
 
 
 def overlap_ratio(a_start, a_end, b_start, b_end) -> float:
@@ -57,12 +59,12 @@ def deduplicate_by_span(docs: List[Document], threshold: float = 0.6) -> List[Do
     kept = []
     seen_hashes = set()
     for doc in docs:
-        src, start, end = get_char_span(doc)
+        page_key, start, end = get_char_span(doc)
         if start is not None:
             duplicate = False
             for k in kept:
-                k_src, k_start, k_end = get_char_span(k)
-                if k_src == src and overlap_ratio(start, end, k_start, k_end) >= threshold:
+                k_page_key, k_start, k_end = get_char_span(k)
+                if k_page_key == page_key and overlap_ratio(start, end, k_start, k_end) >= threshold:
                     duplicate = True
                     break
             if not duplicate:
