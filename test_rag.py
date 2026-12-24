@@ -8,6 +8,7 @@ from ragas.metrics import Faithfulness, AnswerRelevancy
 
 # FIX 2: Import FastAPI TestClient and your app
 from fastapi.testclient import TestClient
+from evaluation.evidence import load_questions
 from main import app 
 from models import make_judge_llm
 
@@ -25,51 +26,10 @@ def test_rag_regression_gate():
         # ==========================================
         # 1. THE GOLDEN DATASET (20 Targeted Questions)
         # ==========================================
-        golden_questions = [
-            "What problem does FlashAttention-2 primarily address in Transformer models?",
-            "What memory complexity does standard attention require?",
-            "What is the main architectural innovation introduced in the Transformer paper?",
-            "What is the purpose of multi-head attention in Transformers?",
-            "What is LoRA in large language model adaptation?",
-            "Why is full fine-tuning difficult for very large models like GPT-3?",
-            "How does LoRA differ from adapter-based fine-tuning methods?",
-            "What is the largest model size described in the Llama 3 paper?",
-            "What capabilities are natively supported by Llama 3 models?",
-            "What are the two major stages in developing Llama 3?",
-            "What optimization technique does Llama 3 use to improve inference efficiency?",
-            "What percentage of the final Llama 3 data mix consists of code tokens?",
-            "Why does Llama 3 remove markdown markers during preprocessing?",
-            "What is TorchDynamo in PyTorch 2?",
-            "What does torch.compile provide in PyTorch 2?",
-            "What languages does TorchInductor generate code for?",
-            "What inference speedup does TorchInductor achieve on NVIDIA A100 GPUs?",
-            "Why are eager mode frameworks preferred by many researchers?",
-            "What is the main drawback of standard attention implementations?",
-            "Why is FlashAttention considered more memory efficient than standard attention?"
-        ]
-
-        golden_truths = [
-            "FlashAttention-2 addresses the quadratic runtime and memory bottleneck of attention layers in Transformers, especially for long sequence lengths.",
-            "Standard attention requires O(N^2) memory complexity because it materializes the attention score and probability matrices.",
-            "The Transformer architecture relies entirely on attention mechanisms without using recurrence or convolutions.",
-            "Multi-head attention allows the model to attend to information from different representation subspaces simultaneously.",
-            "LoRA, or Low-Rank Adaptation, freezes pretrained model weights and injects trainable low-rank matrices into Transformer layers.",
-            "Full fine-tuning is difficult because each downstream task requires storing and training a separate massive model with billions of parameters.",
-            "LoRA differs from adapter methods by introducing no additional inference latency and directly modifying weight updates through low-rank decomposition.",
-            "The largest model described in the Llama 3 paper has 405 billion parameters.",
-            "Llama 3 natively supports multilinguality, coding, reasoning, and tool usage.",
-            "The two major stages in developing Llama 3 are pre-training and post-training.",
-            "Llama 3 uses grouped query attention (GQA) with 8 key-value heads to improve inference efficiency.",
-            "Approximately 17% of the final Llama 3 data mix consists of code tokens.",
-            "Llama 3 removes markdown markers because experiments showed markdown harmed performance compared to plain text.",
-            "TorchDynamo is a Python-level just-in-time compiler introduced in PyTorch 2 for dynamic graph capture.",
-            "torch.compile provides graph compilation and compiler optimizations for PyTorch programs while preserving eager execution flexibility.",
-            "TorchInductor generates Triton code for GPUs and C++ code for CPUs.",
-            "TorchInductor achieves a 2.27× inference geometric mean speedup on NVIDIA A100 GPUs across real-world models.",
-            "Researchers prefer eager mode frameworks because they are easier to understand and debug using standard Python tools.",
-            "The main drawback of standard attention implementations is the quadratic memory and runtime cost caused by materializing attention matrices.",
-            "FlashAttention is more memory efficient because it reduces memory usage from quadratic to linear in sequence length."
-         ]
+        # The full 40-question benchmark lives in the same file; CI uses 20 to stay fast.
+        gate_rows = load_questions(ci_gate_only=True)
+        golden_questions = [row["question"] for row in gate_rows]
+        golden_truths = [row["reference"] for row in gate_rows]
 
         answers = []
         contexts = []
