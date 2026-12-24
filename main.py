@@ -28,7 +28,7 @@ logger = logging.getLogger("rag_engine")
 # The access logger includes client IPs and the Groq debug logs include payloads.
 for name in ("uvicorn.access", "groq._base_client", "groq._response", "langchain_core.callbacks.manager"):
     logging.getLogger(name).disabled = True
-for name in ("httpx", "sentence_transformers"):  # at INFO: a line per call, and progress bars
+for name in ("httpx", "httpx2", "sentence_transformers"):  # at INFO: a line per call, and progress bars
     logging.getLogger(name).setLevel(logging.WARNING)
 
 PROCESS_IP_KEY = secrets.token_bytes(32)

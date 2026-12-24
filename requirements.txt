@@ -4,6 +4,7 @@
 # torch-directml + torchvision (Windows-only GPU path, replaced with CPU wheel).
 
 fastapi==0.136.1
+starlette==1.7.0
 uvicorn[standard]==0.47.0
 pydantic==2.13.4
 python-dotenv==1.2.2
