@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from answering import build_answerer
 from models import make_answer_llm
-from retrieval import load_embedding_function, load_prebuilt_retriever
+from retrieval import load_embedding_function, load_prebuilt_retriever, require_index
 
 load_dotenv()
 
@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI):
     with open("prompts.yaml", "r") as file:
         prompts = yaml.safe_load(file)
 
+    require_index()  # before the slow model loading
     app.state.llm = make_answer_llm()
     app.state.embedding_function = load_embedding_function()
     retriever = load_prebuilt_retriever(app.state.embedding_function)

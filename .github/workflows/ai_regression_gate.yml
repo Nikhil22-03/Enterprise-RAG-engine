@@ -34,6 +34,6 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-bge-large-minilm-v1
+          key: hf-bge-small-minilm-v1
       - run: pip install -r requirements-dev.txt
       - run: pytest test_rag.py -v -s

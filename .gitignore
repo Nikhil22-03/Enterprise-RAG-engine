@@ -34,5 +34,8 @@ Thumbs.db
 #
 # NOTE: data/*.pdf is also intentionally NOT ignored — only 5 small source
 # papers, needed for anyone who wants to re-run build_index.py from scratch.
+# --- Unfinished index build ---
+chroma_db_large.new/
+
 # --- Evaluation cache ---
 .eval_cache/
