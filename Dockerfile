@@ -22,7 +22,7 @@ COPY . .
 
 # HF Spaces requires world-writable dirs since the container runs as a
 # non-root user by default (uid 1000)
-RUN mkdir -p /app/chroma_db /app/chroma_db_large /app/data && \
+RUN mkdir -p /app/chroma_db_large /app/data && \
     chmod -R 777 /app
 
 # HF Spaces free tier only exposes ONE port — Streamlit goes on it.

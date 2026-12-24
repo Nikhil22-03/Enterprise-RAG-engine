@@ -7,9 +7,9 @@ the same command again later and it continues where it stopped.
 """
 
 import argparse
+import hashlib
 import json
 import math
-import subprocess
 from pathlib import Path
 
 from groq import RateLimitError
@@ -19,6 +19,8 @@ from evaluation.scores import Summary, fill_failed, is_failed, summarise
 from models import ANSWER_MODEL, JUDGE_MODEL, make_judge_llm
 
 METRICS = ("faithfulness", "answer_relevancy")
+ANSWER_FILES = ("answering.py", "retrieval.py", "models.py", "prompts.yaml", "evaluation/questions.json",
+                "evaluation/run_ragas.py")
 FAILED = "failed"  # NaN is not valid JSON
 
 
@@ -27,12 +29,11 @@ class LimitReached(RuntimeError):
 
 
 def current_version() -> dict:
-    def git(*args):
-        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-
-    changed = bool(git("status", "--porcelain", "--untracked-files=no"))
-    return {"answer_model": ANSWER_MODEL, "judge_model": JUDGE_MODEL,
-            "commit": git("rev-parse", "--short", "HEAD") + ("-modified" if changed else "")}
+    """Identifies everything that can change an answer or a score."""
+    digest = hashlib.sha256()
+    for name in ANSWER_FILES:
+        digest.update((ROOT / name).read_bytes().replace(b"\r\n", b"\n"))
+    return {"answer_model": ANSWER_MODEL, "judge_model": JUDGE_MODEL, "code": digest.hexdigest()[:12]}
 
 
 def load_run(path: Path | None, version: dict) -> dict:
