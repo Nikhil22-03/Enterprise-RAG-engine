@@ -2,9 +2,9 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10-blue) ![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-green) ![Langchain](https://img.shields.io/badge/Langchain-Latest-orange) ![Docker](https://img.shields.io/badge/Docker-Containerized-2496ED)
 
-A production-oriented, containerized Retrieval-Augmented Generation (RAG) pipeline featuring hybrid retrieval, conversational memory, full system observability, and automated CI/CD regression testing.
+A containerized Retrieval-Augmented Generation (RAG) app with hybrid retrieval, conversational memory, citations, tracing and measured evaluation.
 
-Purpose-built for deep technical reasoning across a small, high-density corpus of foundational ML systems papers (Attention Is All You Need, Llama 3, LoRA, FlashAttention-2, PyTorch 2.0) — optimized for multi-hop precision over corpus breadth.
+Purpose-built for deep technical reasoning across a small, high-density corpus of foundational ML systems papers (Attention Is All You Need, Llama 3, LoRA, FlashAttention-2, PyTorch 2.0).
 
 ## 🚀 Architecture Overview
 
@@ -13,29 +13,63 @@ This system uses a decoupled split-brain architecture: a FastAPI backend manages
 ### Key Engineering Features
 
 * **Environment-Aware Inference:** Automatically selects the best available embedding backend — CUDA GPU, AMD GPU via DirectML (local Windows development), or CPU (containerized/cloud deployment) — with no code changes required between environments.
-* **Hybrid Retrieval:** Implements a `DualEnsembleRetriever` combining BM25 keyword search with dense vector semantic search across two chunk granularities (400-token and 1200-token), refined by a `CrossEncoderReranker` to maximize context relevance.
-* **Stateful Memory:** Uses `SQLChatMessageHistory` with SQLite to maintain conversation state and context across sessions, with a query rewriter that resolves conversational references (e.g. "does it affect performance?") against prior turns.
+* **Hybrid Retrieval:** BM25 keyword search and `bge-large-en-v1.5` embeddings each return 20 chunks. Their rankings are fused, a cross-encoder reranks them, and the top 5 go to the model. [Measured below](#retrieval).
+* **Checked Citations and Refusals:** The model returns the numbers of the sources it used. Code drops invalid numbers, cites only what is left, and refuses if nothing is left or the documents don't contain the answer.
+* **Follow-up Questions:** Chat history is stored with `SQLChatMessageHistory` (SQLite). A follow-up such as "does it affect performance?" is rewritten into one standalone question, which is used for both search and answering.
 * **Observability:** Full telemetry integration with **Langfuse**, tracking P95 latency, token usage, and trace paths for every user query.
-* **CI/CD Regression Gate:** Automated quality assurance using **Ragas** and **GitHub Actions**. Any code changes are automatically evaluated against a "Golden Dataset," ensuring system faithfulness never drops below a strict 85% threshold.
-* **Offline Indexing / Online Serving Split:** Document parsing and embedding happen once, offline (`build_index.py`), ideally with GPU access. The deployed container only ever *loads* the resulting Chroma stores — it never re-embeds documents at startup, keeping cold boot fast on CPU-only infrastructure.
+* **Tests and Evaluation:** Unit and retrieval tests run on every push. A 20-question [Ragas](#answer-quality) gate runs on request.
+* **Offline Indexing / Online Serving Split:** Document parsing and embedding happen once, offline (`build_index.py`), ideally with GPU access. The deployed container only ever *loads* the resulting Chroma index — it never re-embeds documents at startup, keeping cold boot fast on CPU-only infrastructure.
 
 ## 🛠 Tech Stack
 
 * **Orchestration:** LangChain, FastAPI
-* **LLM & Compute:** Groq (Llama 3.1 8B Instant)
-* **Vector Database:** ChromaDB (local persistent, dual-granularity)
+* **LLM & Compute:** Groq (`openai/gpt-oss-20b` answers, `qwen/qwen3.8-27b` judges in evaluation only)
+* **Vector Database:** ChromaDB (local persistent)
 * **Evaluation & CI:** Ragas (LLM-as-a-Judge), Pytest, GitHub Actions
 * **Monitoring:** Langfuse
 * **Containerization:** Docker (single-container split-brain deployment)
 
-## 📈 Performance Benchmarks
+## 📈 Evaluation
 
-Tested against an evaluation dataset using Ragas metrics:
+### Retrieval
 
-| Metric | Performance | CI/CD Threshold |
+Measured on 40 questions, each labelled with the file, page and exact quotes that answer it ([`evaluation/questions.json`](evaluation/questions.json)). Recall@5 is the share of questions with at least one answering passage in the top 5. MRR is the average of 1/rank of the first one.
+
+| Method (1200-character chunks) | Recall@5 | MRR |
 | :--- | :--- | :--- |
-| **Average Faithfulness** | > 94% | 0.85 |
-| **Average Answer Relevancy** | > 91% | 0.85 |
+| Embeddings only | 0.850 | 0.613 |
+| BM25 only | 0.850 | 0.621 |
+| Hybrid | 0.925 | 0.680 |
+| **Hybrid + reranker (used)** | **0.950** | **0.802** |
+
+| Chunk size (hybrid + reranker) | Recall@5 | MRR | Median tokens in top 5 |
+| :--- | :--- | :--- | :--- |
+| 400 characters | 0.925 | 0.741 | 409 |
+| **1200 characters (used)** | **0.950** | **0.802** | 1,314 |
+| 400 and 1200 characters | 0.950 | 0.783 | 881 |
+| 400 tokens | 0.900 | 0.717 | 1,788 |
+| 1200 tokens | 0.900 | 0.707 | 4,241 |
+| 400 and 1200 tokens | 0.900 | 0.742 | 3,004 |
+
+* An earlier README said the chunks were 400 and 1200 **tokens**; they were always **characters**. Real 1200-token chunks don't suit this embedding model: 175 of 201 exceed its 512-token limit and would be cut off.
+* One 1200-character index ties with the earlier two-index design, so the simpler one is used.
+* With 40 questions, one question is worth 0.025, so small gaps are noise. The reranker's MRR gain over plain hybrid is larger than that (+0.12, 95% interval 0.00 to 0.24). The setup was chosen on these same questions, so expect slightly lower results on new ones.
+
+Reproduce with `python -m evaluation.compare_retrieval --out results.json` (no API key needed).
+
+### Answer quality
+
+Two question sets are used on purpose:
+
+* **Full benchmark, 40 questions:** run by hand for the numbers worth reporting. Groq's free limit spreads it over two days: `python -m evaluation.run_ragas --out evaluation/results/full.json`.
+* **CI gate, 20 of those 40:** `test_rag.py`, kept small so CI stays fast. It fails if faithfulness or answer relevancy is below 0.85, or if more than 5% of judge scores are missing.
+
+| Run | Faithfulness | Answer relevancy | Failed judge scores |
+| :--- | :--- | :--- | :--- |
+| Original, 40 questions (`rag_core_dual.ipynb`) | 0.9412 | 0.9135 | 2 of 80 |
+| Current system, 40 questions | not finished | not finished | |
+
+The original run used `llama-3.1-8b-instant` both to answer and to judge itself. Groq shut that model down in August 2026, and the questions, retrieval and judge have changed since, so the two rows are not directly comparable. Both failed scores were for faithfulness, so 0.9412 is the average of 38 questions, not 40. Failed scores are now retried once and reported.
 
 ## 🏗 Setup — Local Development
 
@@ -59,7 +93,7 @@ LANGFUSE_HOST="https://cloud.langfuse.com"
 ```bash
 python build_index.py
 ```
-This parses `data/*.pdf`, chunks at two granularities, and persists `chroma_db/` and `chroma_db_large/`. Run this locally or on a GPU-equipped machine — embedding is the slow part, so this is intentionally kept separate from serving.
+This parses `data/*.pdf`, splits it into 1200-character chunks and saves the index to `chroma_db_large/`. Run this locally or on a GPU-equipped machine — embedding is the slow part, so this is intentionally kept separate from serving.
 
 **4. Run the backend API:**
 ```bash
@@ -71,27 +105,29 @@ uvicorn main:app --reload
 streamlit run frontend.py
 ```
 
-**6. Run the local regression gate:**
+**6. Run the tests:**
 ```bash
-pytest test_rag.py -v -s
+pip install -r requirements-dev.txt
+pytest                      # unit and retrieval tests, no API calls
+pytest test_rag.py -v -s    # 20-question Ragas gate, about 80 Groq calls
 ```
 
 ## 🐳 Containerized Deployment
 
-The project is fully containerized and deployment-ready — validated end-to-end locally, ready to ship to any Docker-compatible platform (cloud VM, Kubernetes, PaaS).
+The app runs in a single container.
 
 **1. Build the index offline first** (see step 3 above) — the container never builds the index itself, only loads it.
 
 **2. Build and run the image:**
 ```bash
 docker build -t rag-engine .
-docker run --rm -p 7860:7860 --env-file .env rag-engine
+docker run --rm -p 7860:7860 -e PORT=7860 --env-file .env rag-engine
 ```
 This runs FastAPI internally on port 8000 and exposes the Streamlit UI on port 7860 (`http://localhost:7860`), orchestrated by `start.sh`, which waits for the backend's `/health` check before starting the frontend.
 
 **3. Deploying to a cloud platform:**
-Ship `chroma_db/` and `chroma_db_large/` alongside the code (already committed in this repo for the current 5-paper corpus — for a larger corpus, prefer Git LFS or a mounted volume instead of committing binary DB files directly). Set `GROQ_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_HOST` as platform secrets — never commit a real `.env`.
+Ship `chroma_db_large/` alongside the code (already committed in this repo for the current 5-paper corpus — for a larger corpus, prefer Git LFS or a mounted volume instead of committing binary DB files directly). Set `GROQ_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_HOST` as platform secrets — never commit a real `.env`.
 
 ### Architecture note: offline indexing vs. online serving
 
-Indexing (parsing + embedding PDFs) is intentionally separated from serving (answering queries). The deployed container only ever *loads* a pre-built Chroma store — it never re-embeds documents at startup. This keeps CPU-only containers fast to boot and avoids re-running an expensive, GPU-friendly job on hardware that doesn't have a GPU.
+Indexing (parsing + embedding PDFs) is intentionally separated from serving (answering queries). The deployed container only ever *loads* a pre-built Chroma index — it never re-embeds documents at startup. This keeps CPU-only containers fast to boot and avoids re-running an expensive, GPU-friendly job on hardware that doesn't have a GPU.
