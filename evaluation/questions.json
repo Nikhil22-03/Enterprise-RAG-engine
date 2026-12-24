@@ -2,23 +2,23 @@
   {
     "id": 1,
     "question": "What problem does FlashAttention-2 primarily address in Transformer models?",
-    "reference": "FlashAttention-2 addresses the quadratic runtime and memory bottleneck of attention layers in Transformers, especially for long sequence lengths.",
+    "reference": "FlashAttention-2 addresses FlashAttention's inefficient use of the GPU: suboptimal work partitioning between thread blocks and warps causes low occupancy or unnecessary shared memory reads and writes.",
     "ci_gate": true,
     "evidence": [
       {
         "source": "FlashAttention2.pdf",
         "page": 1,
-        "quote": "its runtime and memory increase quadratically in the sequence length"
-      },
-      {
-        "source": "FlashAttention2.pdf",
-        "page": 1,
-        "quote": "the attention layer at their heart has runtime and memory requirements quadratic in the input sequence length"
-      },
-      {
-        "source": "FlashAttention2.pdf",
-        "page": 1,
         "quote": "FlashAttention is still not nearly as fast as optimized matrix-multiply"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "suboptimal work partitioning between different thread blocks and warps"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 2,
+        "quote": "suboptimal work partitioning between different thread blocks and warps"
       }
     ]
   },
@@ -42,6 +42,21 @@
         "source": "FlashAttention2.pdf",
         "page": 5,
         "quote": "partition the work between different warps within one thread block to reduce the amount of shared memory access"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 2,
+        "quote": "parallelize both the forward pass and backward pass along the sequence length dimension"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 2,
+        "quote": "we partition the work between different warps of a thread block to reduce communication"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 8,
+        "quote": "we now additionally parallelize over the sequence length dimension"
       }
     ]
   },
@@ -83,6 +98,11 @@
         "source": "FlashAttention2.pdf",
         "page": 5,
         "quote": "modern GPUs have specialized compute units (e.g., Tensor Cores on Nvidia GPUs) that makes matmul much faster"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "each non-matmul FLOP is 16× more expensive than a matmul FLOP"
       }
     ]
   },
@@ -111,6 +131,11 @@
         "source": "FlashAttention2.pdf",
         "page": 3,
         "quote": "due to having to materialize S and P"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "memory required in linear in sequence length 𝑁instead of quadratic"
       }
     ]
   },
@@ -124,24 +149,44 @@
         "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
         "page": 1,
         "quote": "based solely on attention mechanisms, dispensing with recurrence and convolutions entirely"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 2,
+        "quote": "eschewing recurrence and instead relying entirely on an attention mechanism"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 2,
+        "quote": "relying entirely on self-attention to compute representations of its input and output"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 5,
+        "quote": "Since our model contains no recurrence and no convolution"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 9,
+        "quote": "based entirely on attention, replacing the recurrent layers most commonly used"
       }
     ]
   },
   {
     "id": 7,
     "question": "What is Scaled Dot-Product Attention?",
-    "reference": "Scaled Dot-Product Attention computes attention weights using scaled dot products between queries and keys, followed by a softmax operation applied to values.",
+    "reference": "Scaled Dot-Product Attention takes the dot products of queries and keys, scales them by the square root of the key dimension, applies a softmax to get weights, and uses the weights to combine the values.",
     "ci_gate": false,
     "evidence": [
       {
         "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
-        "page": 3,
-        "quote": "The input consists of queries and keys of dimension"
+        "page": 4,
+        "quote": "and apply a softmax function to obtain the weights on the values"
       },
       {
         "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
         "page": 4,
-        "quote": "and apply a softmax function to obtain the weights on the values"
+        "quote": "We compute the matrix of outputs as: Attention(Q, K, V ) = softmax"
       }
     ]
   },
@@ -159,7 +204,7 @@
       {
         "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
         "page": 2,
-        "quote": "The Transformer allows for significantly more parallelization"
+        "quote": "eschewing recurrence and instead relying entirely on an attention mechanism to draw global dependencies between input and output. The Transformer allows for significantly more parallelization"
       }
     ]
   },
@@ -208,7 +253,12 @@
       {
         "source": "LORA.pdf",
         "page": 2,
-        "quote": "leading to our proposed Low-Rank Adaptation (LoRA) approach"
+        "quote": "optimizing rank decomposition matrices of the dense layers’ change during adaptation instead, while keeping the pre-trained weights frozen"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 4,
+        "quote": "During training, W0 is frozen and does not receive gradient updates, while A and B contain trainable parameters"
       }
     ]
   },
@@ -222,6 +272,26 @@
         "source": "LORA.pdf",
         "page": 1,
         "quote": "reduce the number of trainable parameters by 10,000 times and the GPU memory requirement by 3 times"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 2,
+        "quote": "we do not need to calculate the gradients or maintain the optimizer states for most parameters"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 3,
+        "quote": "can be as small as 0.01% of"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 5,
+        "quote": "we reduce the VRAM consumption during training from 1.2TB to 350GB"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 5,
+        "quote": "a 25% speedup during training on GPT-3 175B compared to full fine-tuning"
       }
     ]
   },
@@ -250,6 +320,11 @@
         "source": "LORA.pdf",
         "page": 9,
         "quote": "thus not introducing any latency"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 12,
+        "quote": "neither introduces inference latency nor reduces input sequence length"
       }
     ]
   },
@@ -278,6 +353,16 @@
         "source": "LORA.pdf",
         "page": 3,
         "quote": "storing and deploying many independent instances of fine-tuned models can be challenging"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 1,
+        "quote": "The major downside of fine-tuning is that the new model contains as many parameters as in the original model"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 12,
+        "quote": "prohibitively expensive in terms of the hardware required and the storage/switching cost for hosting"
       }
     ]
   },
@@ -314,6 +399,16 @@
         "source": "LORA.pdf",
         "page": 9,
         "quote": "our learned weights can be merged with the main weights during inference, thus not introducing any latency, which is not the case for the adapter layers"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 4,
+        "quote": "while adapter-based methods converges to an MLP"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 17,
+        "quote": "adapter layers must be computed in addition to the base model, inevitably introducing additional latency"
       }
     ]
   },
@@ -337,6 +432,31 @@
         "source": "Llama3.pdf",
         "page": 2,
         "quote": "language models with 8B, 70B, and 405B parameters"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "we pre-trained a flagship model with 405B trainable parameters"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 7,
+        "quote": "We display settings for 8B, 70B, and 405B language models"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 8,
+        "quote": "we ultimately decided to train a flagship model with 405B parameters"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 44,
+        "quote": "our largest parameter size Llama 3 405B model"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 69,
+        "quote": "Despite containing 405B parameters"
       }
     ]
   },
@@ -365,6 +485,11 @@
         "source": "Llama3.pdf",
         "page": 14,
         "quote": "to support context windows of up to 128K tokens"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 24,
+        "quote": "we extend the context length of Llama 3 from 8K tokens to 128K tokens"
       }
     ]
   },
@@ -383,6 +508,11 @@
         "source": "Llama3.pdf",
         "page": 1,
         "quote": "natively supports multilinguality, coding, reasoning, and tool usage"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 3,
+        "quote": "write high-quality code, solve complex reasoning problems, and use tools"
       }
     ]
   },
@@ -425,11 +555,6 @@
     "evidence": [
       {
         "source": "Llama3.pdf",
-        "page": 1,
-        "quote": "consists of two main stages: (1) a pre-training stage"
-      },
-      {
-        "source": "Llama3.pdf",
         "page": 3,
         "quote": "language models comprises two main stages"
       }
@@ -460,12 +585,17 @@
         "source": "Llama3.pdf",
         "page": 6,
         "quote": "Llama 3 uses a standard, dense Transformer architecture"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 4,
+        "quote": "Llama 3 is a Transformer language model trained to predict the next token"
       }
     ]
   },
   {
     "id": 24,
-    "question": "What optimization technique does Llama 3 use to improve inference efficiency?",
+    "question": "What attention technique does Llama 3 use to improve inference efficiency?",
     "reference": "Llama 3 uses grouped query attention (GQA) with 8 key-value heads to improve inference efficiency.",
     "ci_gate": true,
     "evidence": [
@@ -543,6 +673,16 @@
         "source": "pytorch2-2.pdf",
         "page": 2,
         "quote": "TorchDynamo is a Python-level JIT compiler designed to allow graph compilation"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 4,
+        "quote": "TorchDynamo is a Python bytecode to Python bytecode translator"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 5,
+        "quote": "TorchDynamo modifies eval_frame to replace this standard CPython interpreter loop"
       }
     ]
   },
@@ -561,6 +701,16 @@
         "source": "pytorch2-2.pdf",
         "page": 2,
         "quote": "TorchInductor is a new compiler backend for TorchDynamo"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 5,
+        "quote": "This defaults to TorchInductor"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 8,
+        "quote": "We created TorchInductor as a reference compiler backend"
       }
     ]
   },
@@ -573,17 +723,22 @@
       {
         "source": "pytorch2-2.pdf",
         "page": 1,
-        "quote": "which implement the torch.compile feature released in PyTorch 2"
+        "quote": "enables graph compilation in PyTorch programs without sacrificing the flexibility"
       },
       {
         "source": "pytorch2-2.pdf",
         "page": 2,
-        "quote": "These extensions are behind the torch.compile feature introduced in PyTorch 2"
+        "quote": "These extensions provide a new way to apply optimizations through compilers in eager mode frameworks"
       },
       {
         "source": "pytorch2-2.pdf",
-        "page": 5,
-        "quote": "The primary API introduced in this paper is torch.compile"
+        "page": 2,
+        "quote": "designed to allow graph compilation in PyTorch programs while retaining the full flexibility"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 15,
+        "quote": "deliver speedups through graph compilation in PyTorch programs while retaining the flexibility"
       }
     ]
   },
@@ -607,6 +762,21 @@
         "source": "pytorch2-2.pdf",
         "page": 5,
         "quote": "a custom CPython frame evaluation hook will rewrite the bytecode"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "before execution and extracting sequences of PyTorch operations into an FX graph"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 4,
+        "quote": "extracts PyTorch operations from the original bytecode"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 5,
+        "quote": "of the function bytecode to extract an FX graph"
       }
     ]
   },
@@ -630,6 +800,11 @@
         "source": "pytorch2-2.pdf",
         "page": 8,
         "quote": "TorchInductor generates both Triton and C++ as output code"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 9,
+        "quote": "writes out Triton or C++ code"
       }
     ]
   },
@@ -685,11 +860,6 @@
     "evidence": [
       {
         "source": "pytorch2-2.pdf",
-        "page": 2,
-        "quote": "Record/replay is unsound and can produce incorrect behavior"
-      },
-      {
-        "source": "pytorch2-2.pdf",
         "page": 3,
         "quote": "torch.jit.trace does not capture any control flow in Python"
       },
@@ -710,13 +880,23 @@
         "source": "pytorch2-2.pdf",
         "page": 3,
         "quote": "it is trying to reimplement all of Python as a static language"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 3,
+        "quote": "encountering an unimplemented component of Python makes the entire program unfit for capture"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 3,
+        "quote": "torch.jit.script only supports a subset of Python"
       }
     ]
   },
   {
     "id": 39,
     "question": "What is the main drawback of standard attention implementations?",
-    "reference": "The main drawback of standard attention implementations is the quadratic memory and runtime cost caused by materializing attention matrices.",
+    "reference": "The main drawback of standard attention implementations is that they materialize the attention matrices, which takes quadratic memory and causes slow memory reads and writes.",
     "ci_gate": true,
     "evidence": [
       {
@@ -738,6 +918,11 @@
         "source": "FlashAttention2.pdf",
         "page": 3,
         "quote": "due to having to materialize S and P"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 3,
+        "quote": "the large number of memory accesses translates to slow wall-clock time"
       }
     ]
   },
@@ -761,6 +946,21 @@
         "source": "FlashAttention2.pdf",
         "page": 5,
         "quote": "memory required in linear in sequence length"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 3,
+        "quote": "without writing the large intermediate matrices S and P to HBM"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 4,
+        "quote": "while avoiding expensive memory reads/writes of the intermediate matrices S and P"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "avoids having to store large intermediate values"
       }
     ]
   }

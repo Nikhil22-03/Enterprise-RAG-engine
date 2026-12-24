@@ -3,6 +3,9 @@
 Each question lists passages that answer it, as file + page + exact quote. A
 quote is located by character position on the page, so the same labels work for
 any chunk size.
+
+Labelling rule: a passage counts only if the reference answer can be drawn from
+it alone. Passages that only mention the topic do not count.
 """
 
 import json
