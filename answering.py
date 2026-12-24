@@ -30,20 +30,23 @@ class Reply:
     documents: list[Document]
 
 
-class IncompleteAnswer(ValueError):
-    """The reply was cut off or empty."""
+class UnusableReply(ValueError):
+    """The model's reply was cut off, empty or not valid JSON."""
 
 
 def complete_text(message):
     if message.response_metadata.get("finish_reason") == "length":
-        raise IncompleteAnswer()
+        raise UnusableReply()
     return message.text
 
 
 def parse_answer(message):
-    answer = ModelAnswer.model_validate_json(complete_text(message))
+    try:
+        answer = ModelAnswer.model_validate_json(complete_text(message))
+    except ValidationError as error:
+        raise UnusableReply() from error
     if answer.answerable and not answer.answer.strip():
-        raise IncompleteAnswer()
+        raise UnusableReply()
     return answer
 
 
@@ -51,7 +54,7 @@ def invoke(primary, fallback, value, config):
     """Quick connection failures get one retry; anything else goes straight to the fallback model."""
     if fallback is None:
         return primary.invoke(value, config=config)
-    failures = (groq.APIError, ValidationError, IncompleteAnswer)
+    failures = (groq.APIError, UnusableReply)
     try:
         return primary.invoke(value, config=config)
     except failures as error:

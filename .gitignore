@@ -17,7 +17,7 @@ build/
 dist/
 
 # --- Local runtime state (regenerated automatically) ---
-chat_memory.db
+chat_memory.db*
 
 # --- Jupyter checkpoints ---
 .ipynb_checkpoints/
@@ -36,6 +36,7 @@ Thumbs.db
 # papers, needed for anyone who wants to re-run build_index.py from scratch.
 # --- Unfinished index build ---
 chroma_db_large.new/
+chroma_db_large.old/
 
 # --- Evaluation cache ---
 .eval_cache/

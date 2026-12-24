@@ -19,7 +19,10 @@ RUN python -c "from huggingface_hub import snapshot_download as get; import retr
 [get(name, allow_patterns=['*.json', '*.txt', 'model.safetensors']) for name in (r.EMBEDDING_MODEL, r.RERANKER_MODEL)]"
 ENV HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 
-COPY . .
+# Named files only, so a local chat database or .env can never end up in the image.
+COPY answering.py main.py models.py request_safety.py storage.py prompts.yaml page.html start.sh ./
+COPY static static
+COPY chroma_db_large chroma_db_large
 
 EXPOSE 7860
 CMD ["sh", "start.sh"]

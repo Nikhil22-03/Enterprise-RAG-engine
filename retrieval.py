@@ -64,7 +64,7 @@ class PoolReranker(CrossEncoderReranker):
 
 def require_index(index_path: str = INDEX_PATH) -> None:
     if not (Path(index_path) / "chroma.sqlite3").exists():
-        raise RuntimeError(f"Missing index at '{index_path}'. Run `python build_index.py` first.")
+        raise RuntimeError(f"Missing index at '{index_path}'. Run `python build_index.py --force` first.")
 
 
 def load_prebuilt_retriever(embedding_function, index_path: str = INDEX_PATH) -> ContextualCompressionRetriever:

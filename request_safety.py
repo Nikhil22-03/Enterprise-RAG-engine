@@ -13,6 +13,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from langchain_core.callbacks import UsageMetadataCallbackHandler
 
+from answering import UnusableReply
 from models import ANSWER_MODEL, FALLBACK_MODEL
 
 logger = logging.getLogger("rag_engine")
@@ -77,6 +78,7 @@ def observe(client, state, status, duration, model, usage, error):
             usage_details={name: sum(counts.get(name, 0) for counts in usage.values())
                            for name in ("input_tokens", "output_tokens", "total_tokens")} if usage else None,
             metadata={
+                "tokens_by_model": {name: counts.get("total_tokens", 0) for name, counts in usage.items()},
                 "total_seconds": duration,
                 "resolve_seconds": timings.get("resolve_seconds", 0),
                 "search_seconds": timings.get("search_seconds", 0),
@@ -149,7 +151,7 @@ class RequestMiddleware:
             error = exc
             if status is None:
                 code = getattr(exc, "status_code", 0) if isinstance(exc, groq.APIError) else 0
-                if isinstance(exc, groq.APIConnectionError) or code == 429 or 500 <= code <= 599:
+                if isinstance(exc, (groq.APIConnectionError, UnusableReply)) or code == 429 or 500 <= code <= 599:
                     response = JSONResponse({"detail": BUSY}, 503)
                 else:
                     error_id = secrets.token_hex(4)

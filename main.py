@@ -91,9 +91,12 @@ PAGE_HEADERS = {
 }
 
 
+NO_NUL = r"^[^\x00]*$"  # PostgreSQL cannot store this character
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500, pattern=NO_NUL)]
 
 
 class Message(BaseModel):
@@ -122,7 +125,7 @@ async def invalid_request(request: Request, error: RequestValidationError):
 
 @app.get("/", include_in_schema=False)
 def page():
-    return FileResponse("static/index.html", headers=PAGE_HEADERS)
+    return FileResponse("page.html", headers=PAGE_HEADERS)
 
 
 @app.get("/health")
@@ -147,11 +150,11 @@ def ask_question(chat: ChatRequest, request: Request):
         name, seconds = limit
         raise HTTPException(status_code=429, detail=limit_message(name, seconds), headers={"Retry-After": str(seconds)})
 
-    if issued:
-        response = Response()
-        response.set_cookie("session", token, max_age=int(SESSION_AGE.total_seconds()), path="/",
-                            httponly=True, samesite="strict", secure=app.state.cookie_secure)
-        request.state.session_cookie = response.headers["set-cookie"].encode("latin1")
+    # Sent with every answer, so the cookie lasts 30 days from the last question, like the chat.
+    response = Response()
+    response.set_cookie("session", token, max_age=int(SESSION_AGE.total_seconds()), path="/",
+                        httponly=True, samesite="strict", secure=app.state.cookie_secure)
+    request.state.session_cookie = response.headers["set-cookie"].encode("latin1")
 
     request.state.usage = ModelUsage()
     request.state.timings = {}

@@ -11,7 +11,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
 
 import answering
-from answering import REFUSAL, Answerer, IncompleteAnswer, ModelAnswer, build_answerer
+from answering import REFUSAL, Answerer, UnusableReply, ModelAnswer, build_answerer
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -250,6 +250,6 @@ def test_primary_only_evaluation_preserves_rate_limit_error(prompts):
 def test_empty_fallback_answer_is_a_failure(prompts):
     primary = ScriptedModel(generator=[AIMessage("invalid JSON")])
     fallback = ScriptedModel(generator=[AIMessage(GOOD_ANSWER.content, response_metadata={"finish_reason": "length"})])
-    with pytest.raises(IncompleteAnswer):
+    with pytest.raises(UnusableReply):
         build_answerer(primary, Fake(DOCS), prompts, fallback).reply("question", [])
     assert len(primary.calls["generator"]) == len(fallback.calls["generator"]) == 1

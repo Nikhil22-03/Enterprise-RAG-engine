@@ -18,7 +18,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from sqlalchemy import select
 
 import main
-from answering import REFUSAL, Answerer, ModelAnswer, build_answerer
+from answering import REFUSAL, Answerer, ModelAnswer, UnusableReply, build_answerer
 from models import ANSWER_MODEL
 from request_safety import BODY_LIMIT, BUSY, network_hash
 from storage import messages, sessions, token_hash, usage
@@ -60,7 +60,8 @@ def test_cookie_settings_and_unknown_client_cookie(api):
     assert response.cookies["session"] != CHOSEN
     for attribute in ("httponly", "secure", "samesite=strict", "path=/", "max-age=2592000"):
         assert attribute in response.headers["set-cookie"].lower()
-    assert "set-cookie" not in ask(api).headers
+    # The same session, with its 30 days starting again.
+    assert ask(api).cookies["session"] == response.cookies["session"]
 
 
 def test_insecure_cookie_for_local_http(offline_app, monkeypatch):
@@ -68,7 +69,7 @@ def test_insecure_cookie_for_local_http(offline_app, monkeypatch):
     with TestClient(offline_app) as client:
         offline_app.state.answerer = fake_answerer()
         assert "secure" not in ask(client).headers["set-cookie"].lower()
-        assert "set-cookie" not in ask(client).headers
+        assert len(client.get("/history").json()) == 2
 
 
 def test_two_browsers_and_delete_session(api):
@@ -95,7 +96,7 @@ def test_two_browsers_and_delete_session(api):
 
 @pytest.mark.parametrize("payload", [
     {"query": QUESTION, "session_id": CHOSEN}, {"query": "  "}, {"query": "x" * 501},
-    {"query": 123}, {}, [QUESTION],
+    {"query": 123}, {}, [QUESTION], {"query": f"{QUESTION}\x00"},
 ])
 def test_invalid_queries_get_the_same_private_422(api, payload):
     response = api.post("/ask", json=payload)
@@ -262,6 +263,7 @@ def test_storage_errors_get_one_generic_response(api, monkeypatch, caplog, opera
     (groq.APITimeoutError(request=GROQ_REQUEST), 503),
     (groq_status(503, QUESTION), 503),
     (groq_status(400, QUESTION), 500),
+    (UnusableReply(), 503),
 ])
 def test_groq_failure_status(api, failure, status):
     main.app.state.answerer = fake_answerer(failure)
@@ -305,6 +307,7 @@ def test_langfuse_spans_never_contain_question_answer_or_history(offline_app, mo
     attributes = success.attributes
     assert attributes["langfuse.observation.model.name"] == ANSWER_MODEL
     assert json.loads(attributes["langfuse.observation.usage_details"])["total_tokens"] == 10
+    assert json.loads(attributes["langfuse.observation.metadata.tokens_by_model"]) == {ANSWER_MODEL: 10}
     assert failure.attributes["langfuse.observation.metadata.error_class"] == "APIStatusError"
     for span in (success, failure):
         assert not any(field in key for key in span.attributes
@@ -358,6 +361,7 @@ def test_page_only_allows_its_own_code(api):
     assert "default-src 'none'" in policy and "unsafe" not in policy
     for path in ("/static/app.js", "/static/style.css"):
         assert path in page.text and api.get(path).status_code == 200
+    assert api.get("/static/index.html").status_code == 404  # it would lack these headers
     assert "innerHTML =" not in api.get("/static/app.js").text
 
 

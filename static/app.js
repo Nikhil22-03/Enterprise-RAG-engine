@@ -59,7 +59,7 @@ async function ask(text) {
 
 async function loadHistory() {
   const response = await fetch("/history");
-  if (!response.ok) return;
+  if (!response.ok) throw new Error();
   for (const message of await response.json()) {
     addMessage(message.role === "human" ? "question" : "answer", message.content, message.citations);
   }
@@ -95,4 +95,8 @@ clearButton.addEventListener("click", async () => {
   setBusy(false);
 });
 
-loadHistory().catch(() => {});
+// Buttons stay off until this ends, so old messages cannot appear below a new question.
+setBusy(true);
+loadHistory()
+  .catch(() => addMessage("answer error", "Your earlier messages could not be loaded."))
+  .finally(() => setBusy(false));

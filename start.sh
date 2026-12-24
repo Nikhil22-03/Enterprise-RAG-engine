@@ -6,4 +6,4 @@
 # container may only use two of them.
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-2}"
 
-exec uvicorn main:app --host 0.0.0.0 --port "${PORT:-7860}" --no-proxy-headers --no-access-log
+exec uvicorn main:app --host 0.0.0.0 --port "${PORT:-7860}" --workers 1 --no-proxy-headers --no-access-log

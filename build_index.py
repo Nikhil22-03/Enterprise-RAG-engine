@@ -65,8 +65,17 @@ def build_store(chunks, persist_dir, embedding_function, force: bool):
         collection_metadata={"embedding_model": EMBEDDING_MODEL},
     )
     client.close()  # Windows cannot move files that are still open
-    shutil.rmtree(persist_dir, ignore_errors=True)
-    os.replace(new_dir, persist_dir)
+    old_dir = f"{persist_dir}.old"
+    shutil.rmtree(old_dir, ignore_errors=True)
+    if os.path.exists(persist_dir):
+        os.replace(persist_dir, old_dir)
+    try:
+        os.replace(new_dir, persist_dir)
+    except OSError:
+        if os.path.exists(old_dir):
+            os.replace(old_dir, persist_dir)
+        raise
+    shutil.rmtree(old_dir, ignore_errors=True)
     logger.info(f"Done in {time.time() - t0:.1f}s -> {persist_dir}")
 
 
