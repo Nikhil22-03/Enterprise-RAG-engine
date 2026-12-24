@@ -1,6 +1,6 @@
 name: Ragas regression gate
 
-# One run needs about 60 judge calls and Groq's free plan allows 100 a day, so
+# One run needs about 80 judge calls and Groq's free plan allows 100 a day, so
 # this does not run on every push. Add the "run-ragas" label to a pull request.
 on:
   pull_request:

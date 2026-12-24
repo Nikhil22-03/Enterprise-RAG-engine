@@ -3,12 +3,13 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from groq import RateLimitError
+from groq import AuthenticationError, RateLimitError
 
 from evaluation import run_ragas
 from evaluation.run_ragas import LimitReached, add_answers, add_scores, load_run, summaries
 
-QUESTIONS = [{"id": i, "question": f"q{i}", "reference": f"r{i}"} for i in (1, 2)]
+QUESTIONS = [{"id": i, "question": f"q{i}", "reference": f"r{i}",
+              "evidence": [{"source": "a.pdf", "page": i, "quote": "x"}]} for i in (1, 2)]
 VERSION = {"commit": "abc"}
 
 
@@ -21,7 +22,7 @@ class FakeAnswerer:
             response = httpx.Response(429, request=httpx.Request("POST", "https://example.test"))
             raise RateLimitError("daily limit", response=response, body=None)
         self.asked.append(question)
-        return SimpleNamespace(answer="a", citations=[], refused=question in self.refuse, documents=[])
+        return SimpleNamespace(answer="a", citations=["a.pdf (Page 1)"], refused=question in self.refuse, documents=[])
 
 
 def new_run(**kwargs):
@@ -40,13 +41,13 @@ def test_a_failed_score_is_retried_once_and_good_scores_are_not_redone():
     run = new_run()
     add_scores(run, judge, None)
     assert calls.count(("faithfulness", "q1")) == 2 and calls.count(("faithfulness", "q2")) == 1
-    assert [(s.failed, round(s.mean, 2)) for s in summaries(run)] == [(0, 0.9), (0, 0.9)]
+    assert [(s.failed, round(s.mean, 2)) for s in summaries(run)] == [(0, 0.9)] * 3
 
 
 def test_a_score_that_fails_twice_is_reported_as_failed():
     run = new_run()
     add_scores(run, lambda metric, row: math.nan if row["question"] == "q1" else 1.0, None)
-    assert [(s.failed, s.total, s.mean) for s in summaries(run)] == [(1, 2, 1.0)] * 2
+    assert [(s.failed, s.total, s.mean) for s in summaries(run)] == [(1, 2, 1.0)] * 3
 
 
 def test_a_refusal_scores_zero_without_asking_the_judge():
@@ -54,7 +55,7 @@ def test_a_refusal_scores_zero_without_asking_the_judge():
     run = new_run(refuse=("q1",))
     add_scores(run, lambda metric, row: judged.append(row["question"]) or 1.0, None)
     assert set(judged) == {"q2"}
-    assert [s.mean for s in summaries(run)] == [0.5, 0.5]
+    assert [s.mean for s in summaries(run)] == [0.5] * 3
 
 
 def test_a_run_stopped_by_the_limit_resumes_without_repeating_work(tmp_path):
@@ -78,7 +79,7 @@ def test_a_run_stopped_by_the_limit_resumes_without_repeating_work(tmp_path):
     judged = []
     run = load_run(path, VERSION)
     add_scores(run, lambda metric, row: judged.append((metric, row["question"])) or 1.0, path)
-    assert ("faithfulness", "q1") not in judged and len(judged) == 3
+    assert ("faithfulness", "q1") not in judged and len(judged) == 5
 
 
 def test_results_from_different_versions_are_never_mixed(tmp_path):
@@ -86,3 +87,26 @@ def test_results_from_different_versions_are_never_mixed(tmp_path):
     run_ragas.save_run(path, {"version": VERSION, "rows": {}})
     with pytest.raises(SystemExit):
         load_run(path, {"commit": "other"})
+
+
+def test_a_run_of_20_cannot_be_resumed_as_a_run_of_40():
+    from evaluation.evidence import load_questions
+
+    assert run_ragas.current_version(load_questions()) != run_ragas.current_version(load_questions(ci_gate_only=True))
+
+
+def test_citations_are_checked_against_the_labelled_pages():
+    rows = new_run()["rows"]
+    assert [rows["1"]["cited_labelled_page"], rows["2"]["cited_labelled_page"]] == [True, False]
+
+
+def test_a_wrong_api_key_stops_the_run_instead_of_counting_as_failed_scores(monkeypatch):
+    class BadKey:
+        def invoke(self, _):
+            response = httpx.Response(401, request=httpx.Request("POST", "https://example.test"))
+            raise AuthenticationError("bad key", response=response, body=None)
+
+    monkeypatch.setattr(run_ragas, "make_judge_llm", BadKey)
+    judge = run_ragas.make_judge(embeddings=None)
+    with pytest.raises(AuthenticationError):
+        judge("correctness", {"question": "q", "reference": "r", "answer": "a"})

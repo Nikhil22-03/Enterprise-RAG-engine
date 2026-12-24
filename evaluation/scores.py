@@ -1,7 +1,7 @@
 """Summarise judge scores without hiding the ones that failed.
 
 Ragas returns NaN when the judge's reply could not be used. A plain mean skips
-those silently. Here they are counted, and too many of them fail the run.
+those silently. Here they are counted, and too many of them in any metric fail the run.
 """
 
 import math
@@ -36,10 +36,13 @@ def summarise(metric: str, scores: list) -> Summary:
     return Summary(metric, mean, failed=len(scores) - len(valid), total=len(scores))
 
 
-def gate_problems(summaries: list[Summary], threshold: float) -> list[str]:
-    """Reasons to fail the run; empty means it passed."""
-    problems = [f"{s} is below {threshold}" for s in summaries if not s.mean >= threshold]
-    failed, total = sum(s.failed for s in summaries), sum(s.total for s in summaries)
-    if total == 0 or failed / total > MAX_FAILED_SHARE:
-        problems.append(f"{failed} of {total} judge scores failed; the limit is {MAX_FAILED_SHARE:.0%}")
+def gate_problems(summaries: list[Summary], thresholds: dict[str, float]) -> list[str]:
+    """Reasons to fail the run; empty means it passed. Metrics without a threshold need only be complete."""
+    by_metric = {s.metric: s for s in summaries}
+    problems = [f"{metric} was not measured" for metric in thresholds if metric not in by_metric]
+    for s in summaries:
+        if s.metric in thresholds and not s.mean >= thresholds[s.metric]:
+            problems.append(f"{s} is below {thresholds[s.metric]}")
+        if s.total == 0 or s.failed / s.total > MAX_FAILED_SHARE:
+            problems.append(f"{s.metric}: {s.failed} of {s.total} scores failed; the limit is {MAX_FAILED_SHARE:.0%}")
     return problems

@@ -69,7 +69,7 @@
       {
         "source": "FlashAttention2.pdf",
         "page": 1,
-        "quote": "of the theoretical maximum FLOPs/s on A100"
+        "quote": "reaching 50-73% of the theoretical maximum FLOPs/s on A100"
       },
       {
         "source": "FlashAttention2.pdf",
@@ -217,12 +217,14 @@
       {
         "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
         "page": 2,
-        "quote": "The encoder is composed of a stack of N = 6 identical layers"
+        "quote": "The encoder is composed of a stack of N = 6 identical layers",
+        "part": "encoder"
       },
       {
         "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
         "page": 3,
-        "quote": "The decoder is also composed of a stack of N = 6 identical layers"
+        "quote": "The decoder is also composed of a stack of N = 6 identical layers",
+        "part": "decoder"
       }
     ]
   },
@@ -538,12 +540,12 @@
       {
         "source": "Llama3.pdf",
         "page": 1,
-        "quote": "our flagship language model was pre-trained using 3.8"
+        "quote": "our flagship language model was pre-trained using 3.8 × 1025 FLOPs"
       },
       {
         "source": "Llama3.pdf",
         "page": 7,
-        "quote": "for our training budget of 3.8"
+        "quote": "for our training budget of 3.8 × 1025 FLOPs"
       }
     ]
   },

@@ -33,27 +33,27 @@ This system uses a decoupled split-brain architecture: a FastAPI backend manages
 
 ### Retrieval
 
-Measured on 40 questions, each labelled with the file, page and exact quotes that answer it ([`evaluation/questions.json`](evaluation/questions.json)). Recall@5 is the share of questions with at least one answering passage in the top 5. MRR is the average of 1/rank of the first one.
+Measured on 40 questions, each labelled with the file, page and exact quotes that answer it ([`evaluation/questions.json`](evaluation/questions.json)). Recall@5 is the share of questions whose answer is in the top 5 chunks (also called hit rate); a chunk must contain the whole labelled quote. MRR@5 is the average of 1/rank of that chunk, or 0 if it is not in the top 5.
 
-| Method (1200-character chunks) | Recall@5 | MRR |
+| Method (1200-character chunks) | Recall@5 | MRR@5 |
 | :--- | :--- | :--- |
-| Embeddings only | 0.850 | 0.613 |
-| BM25 only | 0.850 | 0.621 |
-| Hybrid | 0.925 | 0.680 |
-| **Hybrid + reranker (used)** | **0.950** | **0.802** |
+| Embeddings only | 0.850 | 0.590 |
+| BM25 only | 0.850 | 0.588 |
+| Hybrid | 0.875 | 0.642 |
+| **Hybrid + reranker (used)** | **0.950** | **0.785** |
 
-| Chunk size (hybrid + reranker) | Recall@5 | MRR | Median tokens in top 5 |
+| Chunk size (hybrid + reranker) | Recall@5 | MRR@5 | Median tokens in top 5 |
 | :--- | :--- | :--- | :--- |
-| 400 characters | 0.925 | 0.741 | 409 |
-| **1200 characters (used)** | **0.950** | **0.802** | 1,314 |
-| 400 and 1200 characters | 0.950 | 0.783 | 881 |
-| 400 tokens | 0.900 | 0.717 | 1,788 |
-| 1200 tokens | 0.900 | 0.707 | 4,241 |
-| 400 and 1200 tokens | 0.900 | 0.742 | 3,004 |
+| 400 characters | 0.900 | 0.684 | 409 |
+| **1200 characters (used)** | **0.950** | **0.785** | 1,314 |
+| 400 and 1200 characters | 0.925 | 0.753 | 881 |
+| 400 tokens | 0.900 | 0.668 | 1,788 |
+| 1200 tokens | 0.875 | 0.677 | 4,241 |
+| 400 and 1200 tokens | 0.900 | 0.700 | 3,004 |
 
 * An earlier README said the chunks were 400 and 1200 **tokens**; they were always **characters**. Real 1200-token chunks don't suit this embedding model: 175 of 201 exceed its 512-token limit and would be cut off.
-* One 1200-character index ties with the earlier two-index design, so the simpler one is used.
-* With 40 questions, one question is worth 0.025, so small gaps are noise. The reranker's MRR gain over plain hybrid is larger than that (+0.12, 95% interval 0.00 to 0.24). The setup was chosen on these same questions, so expect slightly lower results on new ones.
+* One 1200-character index does as well as the earlier two-index design (the differences are within noise), so the simpler one is used. The app's own retriever is tested in CI and scores the same as this table.
+* With 40 questions, one question is worth 0.025, so small gaps are noise. The reranker's MRR@5 gain over plain hybrid is clearer (+0.14, 95% interval 0.02 to 0.27). The setup was chosen on these same questions, so expect slightly lower results on new ones.
 
 Reproduce with `python -m evaluation.compare_retrieval --out results.json` (no API key needed).
 
@@ -62,7 +62,9 @@ Reproduce with `python -m evaluation.compare_retrieval --out results.json` (no A
 Two question sets are used on purpose:
 
 * **Full benchmark, 40 questions:** run by hand for the numbers worth reporting. Groq's free limit spreads it over two days: `python -m evaluation.run_ragas --out evaluation/results/full.json`.
-* **CI gate, 20 of those 40:** `test_rag.py`, kept small so CI stays fast. It fails if faithfulness or answer relevancy is below 0.85, or if more than 5% of judge scores are missing.
+* **CI gate, 20 of those 40:** `test_rag.py`, kept small so CI stays fast. It fails if faithfulness or answer relevancy is below 0.85, or if more than 5% of the scores for any metric are missing.
+
+Faithfulness and answer relevancy never look at the reference answer, so a confident answer from the wrong passage can still score well. Two more checks are reported: whether the judge finds that the answer agrees with the reference (correctness), and whether the answer cites a labelled page.
 
 | Run | Faithfulness | Answer relevancy | Failed judge scores |
 | :--- | :--- | :--- | :--- |
@@ -109,7 +111,7 @@ streamlit run frontend.py
 ```bash
 pip install -r requirements-dev.txt
 pytest                      # unit and retrieval tests, no API calls
-pytest test_rag.py -v -s    # 20-question Ragas gate, about 80 Groq calls
+pytest test_rag.py -v -s    # 20-question Ragas gate, about 100 Groq calls
 ```
 
 ## 🐳 Containerized Deployment

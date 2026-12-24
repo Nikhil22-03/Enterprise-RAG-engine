@@ -5,7 +5,8 @@ quote is located by character position on the page, so the same labels work for
 any chunk size.
 
 Labelling rule: a passage counts only if the reference answer can be drawn from
-it alone. Passages that only mention the topic do not count.
+it alone. Passages that only mention the topic do not count. When no single
+passage is enough, "part" names what each one supplies, and all are needed.
 """
 
 import json
@@ -16,10 +17,6 @@ import fitz
 
 ROOT = Path(__file__).resolve().parent.parent
 QUESTIONS_PATH = ROOT / "evaluation" / "questions.json"
-
-# A chunk counts if it holds at least this share of the quote, so a passage cut
-# by a chunk boundary is credited to the chunk that has most of it.
-MIN_COVERAGE = 0.6
 
 LIGATURES = {"\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl"}
 
@@ -58,22 +55,36 @@ def quote_span(source: str, page: int, quote: str) -> tuple[int, int]:
     return offsets[at], offsets[at + len(needle) - 1] + 1
 
 
-def is_relevant(evidence: list[dict], source: str, page: int, start: int, length: int) -> bool:
+def found_parts(evidence: list[dict], source: str, page: int, start: int, length: int) -> set[str]:
+    """Which parts of the answer this chunk contains in full. Most questions have one part."""
+    found = set()
     for item in evidence:
         if item["source"] != source or item["page"] != page:
             continue
         q_start, q_end = quote_span(source, page, item["quote"])
-        overlap = min(q_end, start + length) - max(q_start, start)
-        if overlap >= MIN_COVERAGE * (q_end - q_start):
-            return True
-    return False
+        if start <= q_start and q_end <= start + length:
+            found.add(item.get("part", ""))
+    return found
 
 
-def recall_at_k(relevance: list[list[bool]], k: int) -> float:
-    """Share of questions with at least one answering passage in the top k."""
-    return sum(any(r[:k]) for r in relevance) / len(relevance)
+def hit_rank(evidence: list[dict], chunks: list[tuple[str, int, int, int]]) -> int | None:
+    """Rank at which the chunks so far hold the whole answer, or None.
+
+    Chunks are (source, page from 1, start, length), best first.
+    """
+    missing = {item.get("part", "") for item in evidence}
+    for rank, chunk in enumerate(chunks, start=1):
+        missing -= found_parts(evidence, *chunk)
+        if not missing:
+            return rank
+    return None
 
 
-def mrr(relevance: list[list[bool]]) -> float:
-    """Mean of 1/rank of the first answering passage; 0 when none was found."""
-    return sum(1 / (r.index(True) + 1) if True in r else 0.0 for r in relevance) / len(relevance)
+def recall_at_k(ranks: list[int | None], k: int) -> float:
+    """Share of questions whose answer is in the top k (also called hit rate)."""
+    return sum(r is not None and r <= k for r in ranks) / len(ranks)
+
+
+def mrr_at_k(ranks: list[int | None], k: int) -> float:
+    """Mean of 1/rank; 0 when the answer is not in the top k."""
+    return sum(1 / r if r is not None and r <= k else 0.0 for r in ranks) / len(ranks)

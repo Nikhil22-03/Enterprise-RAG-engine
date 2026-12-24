@@ -19,13 +19,21 @@ def test_a_retry_that_fails_again_stays_failed():
     assert summarise("m", fill_failed([NAN], {0: NAN})).failed == 1
 
 
-def test_gate_passes_at_five_percent_failed_and_fails_above_it():
+LIMITS = {"a": 0.85}
+
+
+def test_gate_applies_the_five_percent_limit_to_each_metric():
     good = [1.0] * 20
-    assert gate_problems([summarise("a", good[:-1] + [NAN]), summarise("b", good[:-1] + [NAN])], 0.85) == []
-    assert gate_problems([summarise("a", good[:-3] + [NAN] * 3), summarise("b", good)], 0.85)
+    assert gate_problems([summarise("a", good[:-1] + [NAN]), summarise("b", good[:-1] + [NAN])], LIMITS) == []
+    assert gate_problems([summarise("a", good[:-2] + [NAN] * 2), summarise("b", good)], LIMITS)
+    assert gate_problems([summarise("a", good), summarise("b", good[:-2] + [NAN] * 2)], LIMITS)
 
 
-def test_gate_fails_on_a_low_mean_or_when_every_score_failed():
-    assert gate_problems([summarise("a", [0.8] * 20)], 0.85)
-    assert gate_problems([summarise("a", [NAN] * 20)], 0.85)
-    assert gate_problems([], 0.85)
+def test_gate_fails_on_a_low_mean_or_a_metric_with_no_scores():
+    assert gate_problems([summarise("a", [0.8] * 20)], LIMITS)
+    assert gate_problems([summarise("a", [NAN] * 20)], LIMITS)
+    assert gate_problems([], LIMITS)
+
+
+def test_a_metric_without_a_threshold_is_reported_but_not_gated():
+    assert gate_problems([summarise("a", [1.0]), summarise("b", [0.1])], LIMITS) == []

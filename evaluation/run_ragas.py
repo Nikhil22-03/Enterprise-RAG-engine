@@ -10,15 +10,31 @@ import argparse
 import hashlib
 import json
 import math
+import os
+from importlib.metadata import version
 from pathlib import Path
 
-from groq import RateLimitError
+from groq import AuthenticationError, NotFoundError, PermissionDeniedError, RateLimitError
 
 from evaluation.evidence import ROOT, load_questions
 from evaluation.scores import Summary, fill_failed, is_failed, summarise
 from models import ANSWER_MODEL, JUDGE_MODEL, make_judge_llm
 
-METRICS = ("faithfulness", "answer_relevancy")
+# Ragas checks the answer against the retrieved text and the question, never the
+# reference, so a confident answer from the wrong passage can score well on both.
+# "correctness" asks the judge whether the answer agrees with the reference.
+METRICS = ("faithfulness", "answer_relevancy", "correctness")
+CORRECTNESS_PROMPT = """Compare an answer with the reference answer to the same question.
+
+Question: {question}
+Reference: {reference}
+Answer: {answer}
+
+The answer is correct if it states the main fact of the reference and contradicts none of it.
+Extra detail and different wording are fine. Reply with one word: CORRECT or INCORRECT."""
+
+# A wrong key or model name would fail every score, so stop instead of recording failures.
+SETUP_ERRORS = (AuthenticationError, NotFoundError, PermissionDeniedError)
 ANSWER_FILES = ("answering.py", "retrieval.py", "models.py", "prompts.yaml", "evaluation/questions.json",
                 "evaluation/run_ragas.py")
 FAILED = "failed"  # NaN is not valid JSON
@@ -28,27 +44,36 @@ class LimitReached(RuntimeError):
     pass
 
 
-def current_version() -> dict:
+def current_version(questions: list[dict]) -> dict:
     """Identifies everything that can change an answer or a score."""
     digest = hashlib.sha256()
     for name in ANSWER_FILES:
         digest.update((ROOT / name).read_bytes().replace(b"\r\n", b"\n"))
-    return {"answer_model": ANSWER_MODEL, "judge_model": JUDGE_MODEL, "code": digest.hexdigest()[:12]}
+    for pdf in sorted((ROOT / "data").glob("*.pdf")):
+        digest.update(pdf.read_bytes())
+    return {"answer_model": ANSWER_MODEL, "judge_model": JUDGE_MODEL, "ragas": version("ragas"),
+            "code_and_documents": digest.hexdigest()[:12], "question_ids": [q["id"] for q in questions]}
 
 
-def load_run(path: Path | None, version: dict) -> dict:
+def load_run(path: Path | None, run_version: dict) -> dict:
     if path is None or not path.exists():
-        return {"version": version, "rows": {}}
+        return {"version": run_version, "rows": {}}
     run = json.loads(path.read_text(encoding="utf-8"))
-    if run["version"] != version:
-        raise SystemExit(f"{path} was made with {run['version']}, not {version}. Use a new file.")
+    if run["version"] != run_version:
+        raise SystemExit(f"{path} was made with {run['version']}, not {run_version}. Use a new file.")
     return run
 
 
 def save_run(path: Path | None, run: dict) -> None:
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(run, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        partial = path.with_suffix(".tmp")  # so an interrupted write cannot damage the saved run
+        partial.write_text(json.dumps(run, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(partial, path)
+
+
+def cites_labelled_page(question: dict, citations: list[str]) -> bool:
+    return any(f"{e['source']} (Page {e['page']})" in citations for e in question["evidence"])
 
 
 def add_answers(run: dict, questions: list[dict], answerer, path: Path | None) -> None:
@@ -61,7 +86,7 @@ def add_answers(run: dict, questions: list[dict], answerer, path: Path | None) -
             raise LimitReached(str(error)) from error
         run["rows"][str(q["id"])] = {
             "question": q["question"], "reference": q["reference"], "answer": reply.answer,
-            "citations": reply.citations, "refused": reply.refused,
+            "citations": reply.citations, "cited_labelled_page": cites_labelled_page(q, reply.citations), "refused": reply.refused,
             "contexts": [d.page_content for d in reply.documents], "scores": {},
         }
         save_run(path, run)
@@ -105,34 +130,46 @@ def make_judge(embeddings):
     llm = make_judge_llm()
     metrics = {"faithfulness": Faithfulness(), "answer_relevancy": AnswerRelevancy(strictness=1)}
 
-    def judge(metric: str, row: dict) -> float:
+    def correctness(row: dict) -> float:
+        verdict = llm.invoke(CORRECTNESS_PROMPT.format(**row)).content.strip().strip(".*").upper()
+        return {"CORRECT": 1.0, "INCORRECT": 0.0}.get(verdict, math.nan)
+
+    def ragas_score(metric: str, row: dict) -> float:
         data = {"question": [row["question"]], "answer": [row["answer"]],
                 "contexts": [row["contexts"]], "ground_truth": [row["reference"]]}
+        result = evaluate(
+            Dataset.from_dict(data), metrics=[metrics[metric]], llm=llm, embeddings=embeddings,
+            raise_exceptions=True, show_progress=False, run_config=RunConfig(max_workers=1, max_retries=3),
+        )
+        return result[metric][0]
+
+    def judge(metric: str, row: dict) -> float:
         try:
-            result = evaluate(
-                Dataset.from_dict(data), metrics=[metrics[metric]], llm=llm, embeddings=embeddings,
-                raise_exceptions=True, show_progress=False, run_config=RunConfig(max_workers=1, max_retries=3),
-            )
+            return correctness(row) if metric == "correctness" else ragas_score(metric, row)
+        except SETUP_ERRORS:
+            raise
         except RateLimitError as error:
             raise LimitReached(str(error)) from error
         except Exception as error:
             print(f"Judge failed on {metric}: {type(error).__name__}", flush=True)
             return math.nan
-        return result[metric][0]
 
     return judge
 
 
 def run_benchmark(questions: list[dict], answerer, embeddings, path: Path | None = None) -> dict:
-    run = load_run(path, current_version())
+    run = load_run(path, current_version(questions))
     add_answers(run, questions, answerer, path)
     add_scores(run, make_judge(embeddings), path)
     return run
 
 
 def report(run: dict) -> str:
-    refused = sum(r["refused"] for r in run["rows"].values())
-    return "\n".join([*map(str, summaries(run)), f"refused: {refused} of {len(run['rows'])} (scored 0)"])
+    rows = run["rows"].values()
+    cited = sum(r["cited_labelled_page"] for r in rows)
+    refused = sum(r["refused"] for r in rows)
+    return "\n".join([*map(str, summaries(run)), f"cited a labelled page: {cited} of {len(rows)}",
+                      f"refused: {refused} of {len(rows)} (scored 0)"])
 
 
 def main():

@@ -15,7 +15,7 @@ import numpy as np
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from rank_bm25 import BM25Okapi
 
-from evaluation.evidence import ROOT, is_relevant, load_questions, mrr, page_texts, recall_at_k
+from evaluation.evidence import ROOT, hit_rank, load_questions, mrr_at_k, page_texts, recall_at_k
 from retrieval import CHUNK_SEPARATORS, EMBEDDING_MODEL, RERANKER_MODEL, load_embedding_function, split_words
 
 SIZES = {"small": (400, 80), "large": (1200, 300)}
@@ -185,23 +185,24 @@ def main():
             runs: dict[str, list] = {}
             for row, question, vector in zip(rows, questions, question_vectors):
                 for method, ranked in rank_all(chosen, question, vector, reranker).items():
-                    flags = [is_relevant(row["evidence"], c["source"], c["page"], c["start"], len(c["text"])) for c in ranked]
+                    rank = hit_rank(row["evidence"], [(c["source"], c["page"], c["start"], len(c["text"])) for c in ranked])
                     top5 = ranked[:5]
                     tokens = sum(len(tokenizer.encode(c["text"], add_special_tokens=False)) for c in top5)
-                    runs.setdefault(method, []).append((row["id"], flags, tokens, top5))
+                    runs.setdefault(method, []).append((row["id"], rank, tokens, top5))
             reranker.save()
             for method, results in runs.items():
-                flags = [r[1] for r in results]
+                ranks = [r[1] for r in results]
+                misses = [r for r in results if r[1] is None or r[1] > 5]
                 report.append({
                     "unit": unit, "size": size, "method": method,
-                    "recall@5": round(recall_at_k(flags, 5), 4), "mrr": round(mrr(flags), 4),
+                    "recall@5": round(recall_at_k(ranks, 5), 4), "mrr@5": round(mrr_at_k(ranks, 5), 4),
                     "median_top5_tokens": int(np.median([r[2] for r in results])),
-                    "misses@5": [r[0] for r in results if not any(r[1][:5])],
-                    "first_hit_rank": {r[0]: r[1].index(True) + 1 if True in r[1] else None for r in results},
-                    "missed_top5": {r[0]: r[3] for r in results if not any(r[1][:5])},
+                    "misses@5": [r[0] for r in misses],
+                    "hit_rank": {r[0]: r[1] for r in results},
+                    "missed_top5": {r[0]: r[3] for r in misses},
                 })
                 line = report[-1]
-                print(f"{unit:6} {size:5} {method:28} recall@5={line['recall@5']:.3f} mrr={line['mrr']:.3f} "
+                print(f"{unit:6} {size:5} {method:28} recall@5={line['recall@5']:.3f} mrr@5={line['mrr@5']:.3f} "
                       f"tokens={line['median_top5_tokens']} misses={line['misses@5']}", flush=True)
     if args.out:
         args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

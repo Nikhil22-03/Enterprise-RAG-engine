@@ -26,6 +26,10 @@ def test_startup_sets_every_state_attribute_the_ragas_gate_reads(started_app):
     assert not {name for name in needed if not hasattr(started_app.state, name)}
 
 
+def test_startup_gives_the_answerer_the_loaded_retriever(started_app):
+    assert started_app.state.answerer.retriever == "retriever"
+
+
 def test_answering_model_is_not_one_groq_shut_down(started_app):
     assert started_app.state.llm.model_name not in SHUT_DOWN_MODELS
 
