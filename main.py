@@ -6,7 +6,6 @@ from typing import Annotated, List
 import yaml
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
-from langchain_classic.chains.combine_documents import create_stuff_documents_chain
 from langchain_classic.retrievers import ContextualCompressionRetriever
 from langchain_classic.retrievers.document_compressors import CrossEncoderReranker
 from langchain_classic.retrievers.ensemble import EnsembleRetriever
@@ -15,13 +14,12 @@ from langchain_community.cross_encoders import HuggingFaceCrossEncoder
 from langchain_community.retrievers import BM25Retriever
 from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.retrievers import BaseRetriever
 from langchain_huggingface import HuggingFaceEmbeddings
 from langfuse.langchain import CallbackHandler
 from pydantic import BaseModel, Field
 
+from answering import build_answerer
 from device_utils import get_embedding_batch_size, get_embedding_device
 from models import make_answer_llm
 
@@ -33,6 +31,7 @@ logger = logging.getLogger("rag_engine")
 SMALL_DB_PATH = "chroma_db"
 LARGE_DB_PATH = "chroma_db_large"
 EMBEDDING_MODEL = "BAAI/bge-large-en-v1.5"
+HISTORY_URL = "sqlite:///chat_memory.db"
 
 
 # ==========================================
@@ -162,29 +161,12 @@ async def lifespan(app: FastAPI):
     logger.info("Booting ML Infrastructure RAG Engine...")
 
     with open("prompts.yaml", "r") as file:
-        app.state.config = yaml.safe_load(file)
+        prompts = yaml.safe_load(file)
 
     app.state.llm = make_answer_llm()
-
-    rewrite_prompt = ChatPromptTemplate.from_messages(
-        [
-            ("system", app.state.config["query_rewriter"]["system"]),
-            ("human", app.state.config["query_rewriter"]["human"]),
-        ]
-    )
-    app.state.query_rewriter = rewrite_prompt | app.state.llm | StrOutputParser()
-
-    qa_prompt = ChatPromptTemplate.from_messages(
-        [
-            ("system", app.state.config["qa_generator"]["system"]),
-            ("human", app.state.config["qa_generator"]["human"]),
-        ]
-    )
-    app.state.qa_chain = create_stuff_documents_chain(app.state.llm, qa_prompt)
-
-    app.state.retriever = None  # explicit default so /health never AttributeErrors
     app.state.embedding_function = load_embedding_function()
-    app.state.retriever = load_prebuilt_retriever(app.state.embedding_function)
+    retriever = load_prebuilt_retriever(app.state.embedding_function)
+    app.state.answerer = build_answerer(app.state.llm, retriever, prompts)
 
     logger.info("Server ready to accept requests.")
     yield
@@ -229,7 +211,7 @@ class ChatResponse(BaseModel):
 # ==========================================
 @app.get("/health")
 def health():
-    if getattr(app.state, "retriever", None) is None:
+    if getattr(app.state, "answerer", None) is None:
         raise HTTPException(status_code=503, detail="Retriever not initialized.")
     return {"status": "ok"}
 
@@ -241,7 +223,7 @@ def health():
 def ask_question(request: ChatRequest):
     """The main Split-Brain execution pipeline with Langfuse tracing."""
 
-    if getattr(app.state, "retriever", None) is None:
+    if getattr(app.state, "answerer", None) is None:
         raise HTTPException(status_code=503, detail="Retriever not initialized.")
 
     try:
@@ -257,47 +239,15 @@ def ask_question(request: ChatRequest):
         }
 
         history = SQLChatMessageHistory(
-            session_id=request.session_id, connection_string="sqlite:///chat_memory.db"
+            session_id=request.session_id, connection_string=HISTORY_URL
         )
-
-        past_messages = history.messages[-4:]
-        chat_history_str = "\n".join([f"{msg.type}: {msg.content}" for msg in past_messages])
-        if not chat_history_str:
-            chat_history_str = "No prior conversation."
-
-        logger.info("Optimizing query...")
-        optimized_query = app.state.query_rewriter.invoke(
-            {"input": request.query, "chat_history": chat_history_str}, config=langfuse_config
-        )
-        logger.info(f"Rewritten as: {optimized_query}")
-
-        logger.info("Retrieving chunks...")
-        retrieved_docs = app.state.retriever.invoke(optimized_query, config=langfuse_config)
-
-        logger.info("Generating response...")
-        answer = app.state.qa_chain.invoke(
-            {"input": request.query, "context": retrieved_docs}, config=langfuse_config
-        )
-
-        # Order-preserving dedup: retrieved_docs is already ranked by the
-        # cross-encoder, so we must not lose that order (a bare `set()` does).
-        seen = set()
-        citations: List[str] = []
-        for doc in retrieved_docs:
-            source = os.path.basename(doc.metadata.get("source", "Unknown"))
-            human_page = int(doc.metadata.get("page", 0)) + 1
-            label = f"{source} (Page {human_page})"
-            if label not in seen:
-                seen.add(label)
-                citations.append(label)
-            if len(citations) == 3:
-                break
+        reply = app.state.answerer.reply(request.query, history.messages, config=langfuse_config)
 
         history.add_user_message(request.query)
-        history.add_ai_message(answer)
+        history.add_ai_message(reply.answer)
 
         logger.info("Request complete. Telemetry sent to Langfuse.")
-        return ChatResponse(answer=answer, citations=citations)
+        return ChatResponse(answer=reply.answer, citations=reply.citations)
 
     except Exception as e:
         logger.error(f"Pipeline failed: {e}")

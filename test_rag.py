@@ -18,9 +18,6 @@ def test_rag_regression_gate():
     # FIX 3: Spin up the app context to initialize the ML components!
     with TestClient(app):
         # Now we can safely grab the initialized tools from app.state
-        query_rewriter = app.state.query_rewriter
-        retriever = app.state.retriever
-        qa_chain = app.state.qa_chain
         embedding_function = app.state.embedding_function
         
         # ==========================================
@@ -39,12 +36,9 @@ def test_rag_regression_gate():
         # ==========================================
         print("[CI/CD] Generating answers via Split-Brain pipeline...")
         for q in golden_questions:
-            optimized_query = query_rewriter.invoke({"input": q, "chat_history": "No prior conversation."})
-            retrieved_docs = retriever.invoke(optimized_query)
-            response_text = qa_chain.invoke({"input": q, "context": retrieved_docs})
-            
-            answers.append(response_text)
-            contexts.append([doc.page_content for doc in retrieved_docs])
+            reply = app.state.answerer.reply(q, [])
+            answers.append(reply.answer)
+            contexts.append([doc.page_content for doc in reply.documents])
 
         data = {
             "question": golden_questions,
