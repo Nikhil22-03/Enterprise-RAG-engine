@@ -1,0 +1,88 @@
+import math
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from groq import RateLimitError
+
+from evaluation import run_ragas
+from evaluation.run_ragas import LimitReached, add_answers, add_scores, load_run, summaries
+
+QUESTIONS = [{"id": i, "question": f"q{i}", "reference": f"r{i}"} for i in (1, 2)]
+VERSION = {"commit": "abc"}
+
+
+class FakeAnswerer:
+    def __init__(self, refuse=(), limit_after=99):
+        self.refuse, self.limit_after, self.asked = refuse, limit_after, []
+
+    def reply(self, question, history):
+        if len(self.asked) >= self.limit_after:
+            response = httpx.Response(429, request=httpx.Request("POST", "https://example.test"))
+            raise RateLimitError("daily limit", response=response, body=None)
+        self.asked.append(question)
+        return SimpleNamespace(answer="a", citations=[], refused=question in self.refuse, documents=[])
+
+
+def new_run(**kwargs):
+    run = load_run(None, VERSION)
+    add_answers(run, QUESTIONS, FakeAnswerer(**kwargs), None)
+    return run
+
+
+def test_a_failed_score_is_retried_once_and_good_scores_are_not_redone():
+    calls = []
+
+    def judge(metric, row):
+        calls.append((metric, row["question"]))
+        return math.nan if calls.count((metric, row["question"])) == 1 and row["question"] == "q1" else 0.9
+
+    run = new_run()
+    add_scores(run, judge, None)
+    assert calls.count(("faithfulness", "q1")) == 2 and calls.count(("faithfulness", "q2")) == 1
+    assert [(s.failed, round(s.mean, 2)) for s in summaries(run)] == [(0, 0.9), (0, 0.9)]
+
+
+def test_a_score_that_fails_twice_is_reported_as_failed():
+    run = new_run()
+    add_scores(run, lambda metric, row: math.nan if row["question"] == "q1" else 1.0, None)
+    assert [(s.failed, s.total, s.mean) for s in summaries(run)] == [(1, 2, 1.0)] * 2
+
+
+def test_a_refusal_scores_zero_without_asking_the_judge():
+    judged = []
+    run = new_run(refuse=("q1",))
+    add_scores(run, lambda metric, row: judged.append(row["question"]) or 1.0, None)
+    assert set(judged) == {"q2"}
+    assert [s.mean for s in summaries(run)] == [0.5, 0.5]
+
+
+def test_a_run_stopped_by_the_limit_resumes_without_repeating_work(tmp_path):
+    path = tmp_path / "run.json"
+    with pytest.raises(LimitReached):
+        add_answers(load_run(path, VERSION), QUESTIONS, FakeAnswerer(limit_after=1), path)
+
+    def stops_after_one(metric, row, calls=[]):
+        calls.append(1)
+        if len(calls) > 1:
+            raise LimitReached("daily limit")
+        return 0.7
+
+    second = FakeAnswerer()
+    run = load_run(path, VERSION)
+    add_answers(run, QUESTIONS, second, path)
+    assert second.asked == ["q2"]
+    with pytest.raises(LimitReached):
+        add_scores(run, stops_after_one, path)
+
+    judged = []
+    run = load_run(path, VERSION)
+    add_scores(run, lambda metric, row: judged.append((metric, row["question"])) or 1.0, path)
+    assert ("faithfulness", "q1") not in judged and len(judged) == 3
+
+
+def test_results_from_different_versions_are_never_mixed(tmp_path):
+    path = tmp_path / "run.json"
+    run_ragas.save_run(path, {"version": VERSION, "rows": {}})
+    with pytest.raises(SystemExit):
+        load_run(path, {"commit": "other"})
