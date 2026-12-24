@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deep learning papers Q&amp;A</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Ask the papers</h1>
+      <p>Answers from five deep learning papers, with the pages they came from.</p>
+    </div>
+    <button id="clear" type="button" class="quiet">Delete chat</button>
+  </header>
+
+  <main id="messages" aria-live="polite">
+    <section id="intro">
+      <p>Try one of these:</p>
+      <button type="button" class="example">What problem does LoRA solve?</button>
+      <button type="button" class="example">How does FlashAttention-2 improve on FlashAttention?</button>
+      <button type="button" class="example">How many parameters does the largest Llama 3 model have?</button>
+    </section>
+  </main>
+
+  <form id="ask">
+    <label for="question" class="hidden">Your question</label>
+    <textarea id="question" rows="2" maxlength="500" required placeholder="Ask a question"></textarea>
+    <button type="submit">Ask</button>
+    <p id="note">Answers can be wrong, so check the cited page. Questions are sent to Groq to be answered.
+      Chats are deleted after 30 days without use. Please don't enter personal information.</p>
+  </form>
+</body>
+</html>

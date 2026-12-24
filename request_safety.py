@@ -161,7 +161,11 @@ class RequestMiddleware:
             usage = callback.usage_metadata if callback else {}
             model = callback.model if callback else None
             status = status if status is not None else 499
+            # The route pattern, not the URL, because a visitor can type anything into a URL.
+            route = getattr(scope.get("route"), "path", "-")
             logger.log(logging.ERROR if error else logging.INFO,
-                       "status=%s duration=%.3fs refused=%s model=%s%s", status, duration, state.get("refused"), model,
+                       "%s %s status=%s duration=%.3fs refused=%s model=%s%s",
+                       scope["method"], route, status, duration, state.get("refused"), model,
                        f" error_id={error_id} error={error_details(error)}" if error else "")
-            observe(getattr(scope["app"].state, "langfuse", None), state, status, duration, model, usage, error)
+            if route == "/ask":
+                observe(getattr(scope["app"].state, "langfuse", None), state, status, duration, model, usage, error)

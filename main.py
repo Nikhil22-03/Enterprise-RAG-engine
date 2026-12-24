@@ -9,7 +9,8 @@ import yaml
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from langfuse import Langfuse
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, ConfigDict, StringConstraints
@@ -27,7 +28,8 @@ logger = logging.getLogger("rag_engine")
 # The access logger includes client IPs and the Groq debug logs include payloads.
 for name in ("uvicorn.access", "groq._base_client", "groq._response", "langchain_core.callbacks.manager"):
     logging.getLogger(name).disabled = True
-logging.getLogger("httpx").setLevel(logging.WARNING)
+for name in ("httpx", "sentence_transformers"):  # at INFO: a line per call, and progress bars
+    logging.getLogger(name).setLevel(logging.WARNING)
 
 PROCESS_IP_KEY = secrets.token_bytes(32)
 
@@ -78,11 +80,26 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.add_middleware(RequestMiddleware)
+app.mount("/static", StaticFiles(directory="static"))
+
+PAGE_HEADERS = {
+    # The page may only run its own script and talk to this server.
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; "
+                               "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 
 
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class Message(BaseModel):
+    role: str
+    content: str
+    citations: list[str]
 
 
 class ChatResponse(BaseModel):
@@ -101,6 +118,11 @@ def limit_message(name: str, seconds: int) -> str:
 async def invalid_request(request: Request, error: RequestValidationError):
     request.state.error_class = type(error).__name__
     return JSONResponse({"detail": "Please send a question between 1 and 500 characters."}, 422)
+
+
+@app.get("/", include_in_schema=False)
+def page():
+    return FileResponse("static/index.html", headers=PAGE_HEADERS)
 
 
 @app.get("/health")
@@ -136,8 +158,14 @@ def ask_question(chat: ChatRequest, request: Request):
     config = {"callbacks": [request.state.usage]}
     reply = app.state.answerer.reply(chat.query, storage.history(token), config=config, timings=request.state.timings)
     request.state.refused = reply.refused
-    storage.save_exchange(token, chat.query, reply.answer)
+    storage.save_exchange(token, chat.query, reply.answer, reply.citations)
     return ChatResponse(answer=reply.answer, citations=reply.citations, refused=reply.refused)
+
+
+@app.get("/history", response_model=list[Message])
+def history(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return app.state.storage.transcript(request.cookies.get("session"))
 
 
 @app.delete("/session", status_code=204)

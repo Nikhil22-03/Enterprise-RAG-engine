@@ -1,23 +1,9 @@
-#!/bin/bash
-set -e
+#!/bin/sh
+# One process: the rate limits rely on it. The app reads proxy headers itself and
+# writes its own log line, because Uvicorn's would contain visitors' addresses.
 
-echo "[start.sh] Launching FastAPI backend on :8000..."
-uvicorn main:app --host 0.0.0.0 --port 8000 &
-BACKEND_PID=$!
+# PyTorch starts one thread per CPU of the whole machine, which is slow when the
+# container may only use two of them.
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-2}"
 
-echo "[start.sh] Waiting for backend /health..."
-for i in $(seq 1 60); do
-  if curl -sf http://localhost:8000/health > /dev/null 2>&1; then
-    echo "[start.sh] Backend is healthy."
-    break
-  fi
-  if [ "$i" -eq 60 ]; then
-    echo "[start.sh] Backend did not become healthy in time. Exiting."
-    kill "$BACKEND_PID" 2>/dev/null || true
-    exit 1
-  fi
-  sleep 5
-done
-
-echo "[start.sh] Launching Streamlit frontend on :7860..."
-streamlit run frontend.py --server.port=$PORT --server.address=0.0.0.0
+exec uvicorn main:app --host 0.0.0.0 --port "${PORT:-7860}" --no-proxy-headers --no-access-log

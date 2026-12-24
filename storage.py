@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 from langchain_core.messages import AIMessage, HumanMessage
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, MetaData, String, Table, Text
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Index, Integer, MetaData, String, Table, Text
 from sqlalchemy import create_engine, delete, event, insert, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import StaticPool
@@ -42,6 +42,7 @@ messages = Table(
     Column("token_hash", ForeignKey("sessions.token_hash", ondelete="CASCADE"), nullable=False),
     Column("role", String(5), nullable=False),
     Column("content", Text, nullable=False),
+    Column("citations", JSON, nullable=False),
     Column("created_at", UTCDateTime(), nullable=False),
 )
 Index("ix_messages_token_id", messages.c.token_hash, messages.c.id)
@@ -122,7 +123,18 @@ class Storage:
         return [HumanMessage(content) if role == "human" else AIMessage(content)
                 for role, content in reversed(rows)]
 
-    def save_exchange(self, token, question, answer):
+    def transcript(self, token):
+        """The newest 100 messages, for showing the chat again after a page reload."""
+        if not token or not TOKEN.fullmatch(token):
+            return []
+        with self.lock, self.engine.begin() as conn:
+            cleanup(conn, utcnow())
+            rows = conn.execute(select(messages.c.role, messages.c.content, messages.c.citations)
+                                .where(messages.c.token_hash == token_hash(token))
+                                .order_by(messages.c.id.desc()).limit(100)).mappings().all()
+        return [dict(row) for row in reversed(rows)]
+
+    def save_exchange(self, token, question, answer, citations=()):
         hashed = token_hash(token)
         with self.lock, self.engine.begin() as conn:
             # A chat may have been deleted while its answer was being generated.
@@ -130,8 +142,8 @@ class Storage:
                 return
             now = utcnow()
             conn.execute(insert(messages), [
-                {"token_hash": hashed, "role": "human", "content": question, "created_at": now},
-                {"token_hash": hashed, "role": "ai", "content": answer, "created_at": now},
+                {"token_hash": hashed, "role": "human", "content": question, "citations": [], "created_at": now},
+                {"token_hash": hashed, "role": "ai", "content": answer, "citations": list(citations), "created_at": now},
             ])
 
     def take_slot(self, token, network):

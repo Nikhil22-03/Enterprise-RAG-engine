@@ -349,3 +349,43 @@ def test_health_and_swagger(offline_app, monkeypatch):
         assert client.get("/docs").status_code == 200
         monkeypatch.setattr(offline_app.state, "answerer", None)
         assert client.get("/health").status_code == 503
+
+
+def test_page_only_allows_its_own_code(api):
+    page = api.get("/")
+    assert page.status_code == 200 and "<title>" in page.text
+    policy = page.headers["Content-Security-Policy"]
+    assert "default-src 'none'" in policy and "unsafe" not in policy
+    for path in ("/static/app.js", "/static/style.css"):
+        assert path in page.text and api.get(path).status_code == 200
+    assert "innerHTML =" not in api.get("/static/app.js").text
+
+
+def test_history_is_reloaded_only_for_its_own_session(api):
+    assert api.get("/history").json() == []
+    ask(api)
+    saved = api.get("/history")
+    assert saved.headers["Cache-Control"] == "no-store"
+    assert saved.json() == [
+        {"role": "human", "content": QUESTION, "citations": []},
+        {"role": "ai", "content": "A cited answer.", "citations": ["paper.pdf (Page 1)"]},
+    ]
+    other = TestClient(main.app, base_url="https://testserver")
+    assert other.get("/history").json() == []
+    api.delete("/session")
+    assert api.get("/history").json() == []
+
+
+def test_only_questions_reach_langfuse_and_logs_name_the_route(api, monkeypatch, caplog):
+    import request_safety
+
+    observed = []
+    monkeypatch.setattr(request_safety, "observe", lambda *args: observed.append(args))
+    with caplog.at_level(logging.INFO, logger="rag_engine"):
+        api.get("/health")
+        api.get(f"/{QUESTION}")
+        assert observed == []
+        ask(api)
+    assert len(observed) == 1
+    assert "GET /health status=200" in caplog.text and "POST /ask status=200" in caplog.text
+    assert "GET - status=404" in caplog.text and QUESTION not in caplog.text
