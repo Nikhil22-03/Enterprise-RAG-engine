@@ -31,32 +31,62 @@
       {
         "source": "FlashAttention2.pdf",
         "page": 1,
-        "quote": "with better work partitioning to address these issues"
+        "quote": "reduce the number of non-matmul FLOPs",
+        "part": "fewer non-matmul FLOPs"
       },
       {
         "source": "FlashAttention2.pdf",
-        "page": 1,
-        "quote": "tweak the algorithm to reduce the number of non-matmul FLOPs (2) parallelize the attention computation"
+        "page": 2,
+        "quote": "reduce the number of non-matmul FLOPs",
+        "part": "fewer non-matmul FLOPs"
       },
       {
         "source": "FlashAttention2.pdf",
         "page": 5,
-        "quote": "partition the work between different warps within one thread block to reduce the amount of shared memory access"
+        "quote": "reduce the number of non-matmul FLOPs",
+        "part": "fewer non-matmul FLOPs"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "parallelize the attention computation, even for a single head, across different thread blocks",
+        "part": "more parallelism"
       },
       {
         "source": "FlashAttention2.pdf",
         "page": 2,
-        "quote": "parallelize both the forward pass and backward pass along the sequence length dimension"
+        "quote": "parallelize both the forward pass and backward pass along the sequence length dimension",
+        "part": "more parallelism"
       },
       {
         "source": "FlashAttention2.pdf",
-        "page": 2,
-        "quote": "we partition the work between different warps of a thread block to reduce communication"
+        "page": 5,
+        "quote": "parallelize the computation on different thread blocks",
+        "part": "more parallelism"
       },
       {
         "source": "FlashAttention2.pdf",
         "page": 8,
-        "quote": "we now additionally parallelize over the sequence length dimension"
+        "quote": "we now additionally parallelize over the sequence length dimension",
+        "part": "more parallelism"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "distribute the work between warps to reduce communication through shared memory",
+        "part": "better work partitioning"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 2,
+        "quote": "we partition the work between different warps of a thread block to reduce communication",
+        "part": "better work partitioning"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "partition the work between different warps within one thread block to reduce the amount of shared memory access",
+        "part": "better work partitioning"
       }
     ]
   },
@@ -558,7 +588,14 @@
       {
         "source": "Llama3.pdf",
         "page": 3,
-        "quote": "language models comprises two main stages"
+        "quote": "language models comprises two main stages: • Language model pre-training",
+        "part": "pre-training"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 3,
+        "quote": "Language model post-training. The pre-trained language model has a rich understanding of language",
+        "part": "post-training"
       }
     ]
   },
@@ -649,8 +686,8 @@
   },
   {
     "id": 28,
-    "question": "What de-duplication strategies are applied during Llama 3 data curation?",
-    "reference": "Llama 3 applies URL-level, document-level, and line-level de-duplication during data curation.",
+    "question": "What de-duplication strategies are applied to web data when curating Llama 3 pre-training data?",
+    "reference": "Llama 3 applies URL-level, document-level, and line-level de-duplication to its web pre-training data.",
     "ci_gate": false,
     "evidence": [
       {

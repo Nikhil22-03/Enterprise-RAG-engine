@@ -116,7 +116,7 @@ class Reranker:
         from sentence_transformers import CrossEncoder
 
         self.model = CrossEncoder(RERANKER_MODEL, max_length=512, device="cpu")
-        self.path = cache_dir / "reranker_scores.json"
+        self.path = cache_dir / f"scores-{RERANKER_MODEL.replace('/', '--')}.json"
         saved = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else []
         self.known = {(question, text): score for question, text, score in saved}
 

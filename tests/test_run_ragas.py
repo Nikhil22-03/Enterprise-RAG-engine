@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from groq import AuthenticationError, RateLimitError
+from groq import APIStatusError, RateLimitError
 
 from evaluation import run_ragas
 from evaluation.run_ragas import LimitReached, add_answers, add_scores, load_run, summaries
@@ -100,13 +100,28 @@ def test_citations_are_checked_against_the_labelled_pages():
     assert [rows["1"]["cited_labelled_page"], rows["2"]["cited_labelled_page"]] == [True, False]
 
 
-def test_a_wrong_api_key_stops_the_run_instead_of_counting_as_failed_scores(monkeypatch):
-    class BadKey:
+@pytest.mark.parametrize("status, code", [(401, "invalid_api_key"), (404, "model_not_found"), (400, "model_decommissioned")])
+def test_setup_errors_stop_the_run_instead_of_counting_as_failed_scores(monkeypatch, status, code):
+    class Broken:
         def invoke(self, _):
-            response = httpx.Response(401, request=httpx.Request("POST", "https://example.test"))
-            raise AuthenticationError("bad key", response=response, body=None)
+            response = httpx.Response(status, request=httpx.Request("POST", "https://example.test"))
+            raise APIStatusError("broken", response=response, body={"error": {"code": code}})
 
-    monkeypatch.setattr(run_ragas, "make_judge_llm", BadKey)
+    monkeypatch.setattr(run_ragas, "make_judge_llm", Broken)
     judge = run_ragas.make_judge(embeddings=None)
-    with pytest.raises(AuthenticationError):
+    with pytest.raises(APIStatusError):
         judge("correctness", {"question": "q", "reference": "r", "answer": "a"})
+
+
+def test_only_a_reworded_question_is_answered_again():
+    run = new_run()
+    reworded = [QUESTIONS[0], {**QUESTIONS[1], "question": "q2 reworded"}]
+    answerer = FakeAnswerer()
+    add_answers(run, reworded, answerer, None)
+    assert answerer.asked == ["q2 reworded"]
+
+
+def test_the_version_covers_the_text_in_the_index(monkeypatch):
+    before = run_ragas.current_version([])
+    monkeypatch.setattr(run_ragas, "indexed_texts", lambda: ["another document"])
+    assert run_ragas.current_version([]) != before

@@ -11,14 +11,16 @@ import hashlib
 import json
 import math
 import os
+import sqlite3
 from importlib.metadata import version
 from pathlib import Path
 
-from groq import AuthenticationError, NotFoundError, PermissionDeniedError, RateLimitError
+from groq import APIStatusError, RateLimitError
 
 from evaluation.evidence import ROOT, load_questions
 from evaluation.scores import Summary, fill_failed, is_failed, summarise
 from models import ANSWER_MODEL, JUDGE_MODEL, make_judge_llm
+from retrieval import INDEX_PATH
 
 # Ragas checks the answer against the retrieved text and the question, never the
 # reference, so a confident answer from the wrong passage can score well on both.
@@ -33,10 +35,7 @@ Answer: {answer}
 The answer is correct if it states the main fact of the reference and contradicts none of it.
 Extra detail and different wording are fine. Reply with one word: CORRECT or INCORRECT."""
 
-# A wrong key or model name would fail every score, so stop instead of recording failures.
-SETUP_ERRORS = (AuthenticationError, NotFoundError, PermissionDeniedError)
-ANSWER_FILES = ("answering.py", "retrieval.py", "models.py", "prompts.yaml", "evaluation/questions.json",
-                "evaluation/run_ragas.py")
+ANSWER_FILES = ("answering.py", "retrieval.py", "models.py", "prompts.yaml")
 FAILED = "failed"  # NaN is not valid JSON
 
 
@@ -44,15 +43,34 @@ class LimitReached(RuntimeError):
     pass
 
 
+def is_setup_error(error: Exception) -> bool:
+    """A wrong key or a retired model fails every score, so stop instead of recording failures."""
+    if not isinstance(error, APIStatusError):
+        return False
+    details = error.body.get("error", {}) if isinstance(error.body, dict) else {}
+    return error.status_code in (401, 403, 404) or details.get("code") == "model_decommissioned"
+
+
+def indexed_texts() -> list[str]:
+    """The chunk texts in the index the app searches, read without opening it in Chroma."""
+    db = (ROOT / INDEX_PATH / "chroma.sqlite3").as_uri() + "?mode=ro&immutable=1"
+    connection = sqlite3.connect(db, uri=True)
+    try:
+        rows = connection.execute("SELECT string_value FROM embedding_metadata WHERE key = 'chroma:document'")
+        return sorted(text for (text,) in rows)
+    finally:
+        connection.close()
+
+
 def current_version(questions: list[dict]) -> dict:
     """Identifies everything that can change an answer or a score."""
     digest = hashlib.sha256()
     for name in ANSWER_FILES:
         digest.update((ROOT / name).read_bytes().replace(b"\r\n", b"\n"))
-    for pdf in sorted((ROOT / "data").glob("*.pdf")):
-        digest.update(pdf.read_bytes())
+    for text in (CORRECTNESS_PROMPT, *indexed_texts()):
+        digest.update(text.encode())
     return {"answer_model": ANSWER_MODEL, "judge_model": JUDGE_MODEL, "ragas": version("ragas"),
-            "code_and_documents": digest.hexdigest()[:12], "question_ids": [q["id"] for q in questions]}
+            "code_and_index": digest.hexdigest()[:12], "question_ids": [q["id"] for q in questions]}
 
 
 def load_run(path: Path | None, run_version: dict) -> dict:
@@ -67,7 +85,7 @@ def load_run(path: Path | None, run_version: dict) -> dict:
 def save_run(path: Path | None, run: dict) -> None:
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        partial = path.with_suffix(".tmp")  # so an interrupted write cannot damage the saved run
+        partial = path.with_name(path.name + ".partial")  # so an interrupted write cannot damage the saved run
         partial.write_text(json.dumps(run, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         os.replace(partial, path)
 
@@ -78,7 +96,9 @@ def cites_labelled_page(question: dict, citations: list[str]) -> bool:
 
 def add_answers(run: dict, questions: list[dict], answerer, path: Path | None) -> None:
     for q in questions:
-        if str(q["id"]) in run["rows"]:
+        saved = run["rows"].get(str(q["id"]))
+        if saved and (saved["question"], saved["reference"]) == (q["question"], q["reference"]):
+            saved["cited_labelled_page"] = cites_labelled_page(q, saved["citations"])  # labels may have changed
             continue
         try:
             reply = answerer.reply(q["question"], [])
@@ -146,11 +166,11 @@ def make_judge(embeddings):
     def judge(metric: str, row: dict) -> float:
         try:
             return correctness(row) if metric == "correctness" else ragas_score(metric, row)
-        except SETUP_ERRORS:
-            raise
         except RateLimitError as error:
             raise LimitReached(str(error)) from error
         except Exception as error:
+            if is_setup_error(error):
+                raise
             print(f"Judge failed on {metric}: {type(error).__name__}", flush=True)
             return math.nan
 
