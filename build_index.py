@@ -1,24 +1,10 @@
-"""
-build_index.py
+"""Build the search index offline. The app only loads it, and never embeds documents.
 
-OFFLINE indexing job. Run this locally or on your HPC/GPU box, NOT inside the
-deployed container. It parses data/*.pdf, chunks them at two granularities,
-embeds them with bge-large-en-v1.5, and persists two Chroma stores to disk:
+    python build_index.py            # build if missing
+    python build_index.py --force    # delete and rebuild
 
-    chroma_db/        <- 400-token chunks
-    chroma_db_large/  <- 1200-token chunks
-
-The deployed FastAPI app (main.py) only ever LOADS these directories — it
-never rebuilds them at container startup. This keeps the expensive,
-GPU-friendly indexing step separate from the lightweight, CPU-friendly
-serving step, which is the whole point of splitting this out.
-
-Usage:
-    python build_index.py                # build both stores from scratch
-    python build_index.py --force        # wipe and rebuild even if they exist
-
-After running, ship chroma_db/ and chroma_db_large/ to wherever the
-deployed container reads its data from (Docker volume, k8s PVC, etc).
+Reads data/*.pdf, splits them into 1200-character chunks and saves the embedded
+chunks to chroma_db_large/. Embedding is the slow part, so use a GPU if you can.
 """
 
 import argparse
@@ -27,20 +13,16 @@ import os
 import shutil
 import time
 
+from langchain_chroma import Chroma
 from langchain_community.document_loaders import DirectoryLoader, PyMuPDFLoader
-from langchain_community.vectorstores import Chroma
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from device_utils import get_embedding_batch_size, get_embedding_device
+from retrieval import CHUNK_OVERLAP, CHUNK_SEPARATORS, CHUNK_SIZE, INDEX_PATH, load_embedding_function
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger("build_index")
 
 DATA_DIR = "data/"
-SMALL_DB_PATH = "chroma_db"
-LARGE_DB_PATH = "chroma_db_large"
-EMBEDDING_MODEL = "BAAI/bge-large-en-v1.5"
 
 
 def load_and_split_docs():
@@ -56,19 +38,12 @@ def load_and_split_docs():
         raise ValueError(f"No PDF pages parsed from '{DATA_DIR}'. Check the files there.")
     logger.info(f"Parsed {len(docs)} pages from {DATA_DIR}")
 
-    small_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=400, chunk_overlap=80, add_start_index=True,
-        separators=["\n\n", "\n", ".", " ", ""],
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP, add_start_index=True, separators=CHUNK_SEPARATORS
     )
-    large_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=1200, chunk_overlap=300, add_start_index=True,
-        separators=["\n\n", "\n", ".", " ", ""],
-    )
-
-    small_chunks = small_splitter.split_documents(docs)
-    large_chunks = large_splitter.split_documents(docs)
-    logger.info(f"Small chunks (400): {len(small_chunks)} | Large chunks (1200): {len(large_chunks)}")
-    return small_chunks, large_chunks
+    chunks = splitter.split_documents(docs)
+    logger.info(f"Split into {len(chunks)} chunks of up to {CHUNK_SIZE} characters")
+    return chunks
 
 
 def build_store(chunks, persist_dir, embedding_function, force: bool):
@@ -87,26 +62,11 @@ def build_store(chunks, persist_dir, embedding_function, force: bool):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build the offline Chroma indexes for the RAG engine.")
-    parser.add_argument("--force", action="store_true", help="Rebuild stores even if they already exist.")
+    parser = argparse.ArgumentParser(description="Build the search index.")
+    parser.add_argument("--force", action="store_true", help="Delete the existing index and rebuild it.")
     args = parser.parse_args()
 
-    device = get_embedding_device()
-    batch_size = get_embedding_batch_size(device if isinstance(device, str) else "gpu")
-    logger.info(f"Embedding device: {device} | batch size: {batch_size}")
-
-    embedding_function = HuggingFaceEmbeddings(
-        model_name=EMBEDDING_MODEL,
-        model_kwargs={"device": device},
-        encode_kwargs={"normalize_embeddings": True, "batch_size": batch_size},
-    )
-
-    small_chunks, large_chunks = load_and_split_docs()
-
-    build_store(small_chunks, SMALL_DB_PATH, embedding_function, args.force)
-    build_store(large_chunks, LARGE_DB_PATH, embedding_function, args.force)
-
-    logger.info("Indexing complete. Ship chroma_db/ and chroma_db_large/ to your deployment target.")
+    build_store(load_and_split_docs(), INDEX_PATH, load_embedding_function(), args.force)
 
 
 if __name__ == "__main__":

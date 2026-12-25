@@ -27,10 +27,12 @@ chat_memory.db
 Thumbs.db
 .vscode/settings.json
 
-# NOTE: chroma_db/ and chroma_db_large/ are INTENTIONALLY NOT ignored.
+# NOTE: chroma_db_large/ is INTENTIONALLY NOT ignored.
 # This project ships the pre-built vector index alongside the code so the
 # deployed container never needs to re-embed documents at startup (see
 # build_index.py / README for the offline-indexing rationale).
 #
 # NOTE: data/*.pdf is also intentionally NOT ignored — only 5 small source
 # papers, needed for anyone who wants to re-run build_index.py from scratch.
+# --- Evaluation cache ---
+.eval_cache/

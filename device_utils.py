@@ -47,8 +47,8 @@ def get_embedding_batch_size(device: str) -> int:
     """
     CPU wants a smaller batch size than GPU to avoid long stalls per batch.
     GPU batch size is also kept conservative (not 32) because longer chunks
-    (e.g. the 1200-token splitter) multiply per-item memory cost — a batch
-    size safe for 400-token chunks can still OOM on 1200-token chunks on
+    (e.g. long chunks) multiply per-item memory cost — a batch
+    size safe for short chunks can still run out of memory on long ones on
     GPUs with limited VRAM (this bit us on DirectML specifically).
     """
     if device == "cpu":

@@ -1,0 +1,1006 @@
+[
+  {
+    "id": 1,
+    "question": "What problem does FlashAttention-2 primarily address in Transformer models?",
+    "reference": "FlashAttention-2 addresses FlashAttention's inefficient use of the GPU: suboptimal work partitioning between thread blocks and warps causes low occupancy or unnecessary shared memory reads and writes.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "FlashAttention is still not nearly as fast as optimized matrix-multiply"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "suboptimal work partitioning between different thread blocks and warps"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 2,
+        "quote": "suboptimal work partitioning between different thread blocks and warps"
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "question": "How does FlashAttention-2 improve GPU efficiency compared to FlashAttention?",
+    "reference": "FlashAttention-2 improves GPU efficiency through better work partitioning, reducing non-matmul FLOPs, parallelizing across sequence lengths, and reducing shared memory communication.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "reduce the number of non-matmul FLOPs",
+        "part": "fewer non-matmul FLOPs"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 2,
+        "quote": "reduce the number of non-matmul FLOPs",
+        "part": "fewer non-matmul FLOPs"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "reduce the number of non-matmul FLOPs",
+        "part": "fewer non-matmul FLOPs"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "parallelize the attention computation, even for a single head, across different thread blocks",
+        "part": "more parallelism"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 2,
+        "quote": "parallelize both the forward pass and backward pass along the sequence length dimension",
+        "part": "more parallelism"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "parallelize the computation on different thread blocks",
+        "part": "more parallelism"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 8,
+        "quote": "we now additionally parallelize over the sequence length dimension",
+        "part": "more parallelism"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "distribute the work between warps to reduce communication through shared memory",
+        "part": "better work partitioning"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 2,
+        "quote": "we partition the work between different warps of a thread block to reduce communication",
+        "part": "better work partitioning"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "partition the work between different warps within one thread block to reduce the amount of shared memory access",
+        "part": "better work partitioning"
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "question": "What throughput percentage of theoretical maximum FLOPs/s can FlashAttention-2 achieve on A100 GPUs?",
+    "reference": "FlashAttention-2 can achieve up to 73% of the theoretical maximum FLOPs/s on A100 GPUs.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "reaching 50-73% of the theoretical maximum FLOPs/s on A100"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 2,
+        "quote": "73% of the theoretical max throughput in the forward pass"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 10,
+        "quote": "73% of the theoretical maximum TFLOPs/s on A100 GPUs"
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "question": "Why are non-matmul FLOPs important to reduce in FlashAttention-2?",
+    "reference": "Non-matmul FLOPs are important to reduce because GPUs are highly optimized for matrix multiplication operations using Tensor Cores.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 2,
+        "quote": "they take longer to perform as GPUs have specialized units for matrix multiply"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "modern GPUs have specialized compute units (e.g., Tensor Cores on Nvidia GPUs) that makes matmul much faster"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "each non-matmul FLOP is 16× more expensive than a matmul FLOP"
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "question": "What memory complexity does standard attention require?",
+    "reference": "Standard attention requires O(N^2) memory complexity because it materializes the attention score and probability matrices.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "its runtime and memory increase quadratically in the sequence length"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "the attention layer at their heart has runtime and memory requirements quadratic in the input sequence length"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 3,
+        "quote": "Standard attention implementations materialize the matrices S and P to HBM"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 3,
+        "quote": "due to having to materialize S and P"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "memory required in linear in sequence length 𝑁instead of quadratic"
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "question": "What is the main architectural innovation introduced in the Transformer paper?",
+    "reference": "The Transformer architecture relies entirely on attention mechanisms without using recurrence or convolutions.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 1,
+        "quote": "based solely on attention mechanisms, dispensing with recurrence and convolutions entirely"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 2,
+        "quote": "eschewing recurrence and instead relying entirely on an attention mechanism"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 2,
+        "quote": "relying entirely on self-attention to compute representations of its input and output"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 5,
+        "quote": "Since our model contains no recurrence and no convolution"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 9,
+        "quote": "based entirely on attention, replacing the recurrent layers most commonly used"
+      }
+    ]
+  },
+  {
+    "id": 7,
+    "question": "What is Scaled Dot-Product Attention?",
+    "reference": "Scaled Dot-Product Attention takes the dot products of queries and keys, scales them by the square root of the key dimension, applies a softmax to get weights, and uses the weights to combine the values.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 4,
+        "quote": "and apply a softmax function to obtain the weights on the values"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 4,
+        "quote": "We compute the matrix of outputs as: Attention(Q, K, V ) = softmax"
+      }
+    ]
+  },
+  {
+    "id": 8,
+    "question": "Why does the Transformer architecture allow more parallelization than RNNs?",
+    "reference": "The Transformer allows more parallelization because it removes sequential recurrence and processes sequence positions in parallel.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 2,
+        "quote": "This inherently sequential nature precludes parallelization within training examples"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 2,
+        "quote": "eschewing recurrence and instead relying entirely on an attention mechanism to draw global dependencies between input and output. The Transformer allows for significantly more parallelization"
+      }
+    ]
+  },
+  {
+    "id": 9,
+    "question": "How many encoder and decoder layers are used in the original Transformer model?",
+    "reference": "The original Transformer model uses 6 encoder layers and 6 decoder layers.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 2,
+        "quote": "The encoder is composed of a stack of N = 6 identical layers",
+        "part": "encoder"
+      },
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 3,
+        "quote": "The decoder is also composed of a stack of N = 6 identical layers",
+        "part": "decoder"
+      }
+    ]
+  },
+  {
+    "id": 10,
+    "question": "What is the purpose of multi-head attention in Transformers?",
+    "reference": "Multi-head attention allows the model to attend to information from different representation subspaces simultaneously.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "NIPS-2017-attention-is-all-you-need-Paper.pdf",
+        "page": 4,
+        "quote": "allows the model to jointly attend to information from different representation subspaces at different positions"
+      }
+    ]
+  },
+  {
+    "id": 11,
+    "question": "What is LoRA in large language model adaptation?",
+    "reference": "LoRA, or Low-Rank Adaptation, freezes pretrained model weights and injects trainable low-rank matrices into Transformer layers.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "LORA.pdf",
+        "page": 1,
+        "quote": "freezes the pretrained model weights and injects trainable rank decomposition matrices into each layer"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 2,
+        "quote": "optimizing rank decomposition matrices of the dense layers’ change during adaptation instead, while keeping the pre-trained weights frozen"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 4,
+        "quote": "During training, W0 is frozen and does not receive gradient updates, while A and B contain trainable parameters"
+      }
+    ]
+  },
+  {
+    "id": 12,
+    "question": "How does LoRA reduce training costs for large language models?",
+    "reference": "LoRA reduces training costs by drastically reducing the number of trainable parameters and lowering GPU memory requirements.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "LORA.pdf",
+        "page": 1,
+        "quote": "reduce the number of trainable parameters by 10,000 times and the GPU memory requirement by 3 times"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 2,
+        "quote": "we do not need to calculate the gradients or maintain the optimizer states for most parameters"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 3,
+        "quote": "can be as small as 0.01% of"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 5,
+        "quote": "we reduce the VRAM consumption during training from 1.2TB to 350GB"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 5,
+        "quote": "a 25% speedup during training on GPT-3 175B compared to full fine-tuning"
+      }
+    ]
+  },
+  {
+    "id": 13,
+    "question": "What is one major advantage of LoRA during inference?",
+    "reference": "LoRA introduces no additional inference latency because the low-rank matrices can be merged into pretrained weights.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "LORA.pdf",
+        "page": 1,
+        "quote": "unlike adapters, no additional inference latency"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 2,
+        "quote": "introducing no inference latency compared to a fully fine-tuned model"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 5,
+        "quote": "we do not introduce any additional latency during inference"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 9,
+        "quote": "thus not introducing any latency"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 12,
+        "quote": "neither introduces inference latency nor reduces input sequence length"
+      }
+    ]
+  },
+  {
+    "id": 14,
+    "question": "Why is full fine-tuning difficult for very large models like GPT-3?",
+    "reference": "Full fine-tuning is difficult because each downstream task requires storing and training a separate massive model with billions of parameters.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "LORA.pdf",
+        "page": 1,
+        "quote": "full fine-tuning, which retrains all model parameters, becomes less feasible"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 1,
+        "quote": "deploying independent instances of fine-tuned models, each with 175B parameters, is prohibitively expensive"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 3,
+        "quote": "for each downstream task, we learn a different set of parameters"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 3,
+        "quote": "storing and deploying many independent instances of fine-tuned models can be challenging"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 1,
+        "quote": "The major downside of fine-tuning is that the new model contains as many parameters as in the original model"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 12,
+        "quote": "prohibitively expensive in terms of the hardware required and the storage/switching cost for hosting"
+      }
+    ]
+  },
+  {
+    "id": 15,
+    "question": "What hypothesis motivates the LoRA approach?",
+    "reference": "LoRA is motivated by the hypothesis that weight updates during adaptation have low intrinsic rank.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "LORA.pdf",
+        "page": 2,
+        "quote": "We hypothesize that the change in weights during model adaptation also has a low"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 4,
+        "quote": "we hypothesize the updates to the weights also have a low"
+      }
+    ]
+  },
+  {
+    "id": 16,
+    "question": "How does LoRA differ from adapter-based fine-tuning methods?",
+    "reference": "LoRA differs from adapter methods by introducing no additional inference latency and directly modifying weight updates through low-rank decomposition.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "LORA.pdf",
+        "page": 1,
+        "quote": "unlike adapters, no additional inference latency"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 9,
+        "quote": "our learned weights can be merged with the main weights during inference, thus not introducing any latency, which is not the case for the adapter layers"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 4,
+        "quote": "while adapter-based methods converges to an MLP"
+      },
+      {
+        "source": "LORA.pdf",
+        "page": 17,
+        "quote": "adapter layers must be computed in addition to the base model, inevitably introducing additional latency"
+      }
+    ]
+  },
+  {
+    "id": 17,
+    "question": "What is the largest model size described in the Llama 3 paper?",
+    "reference": "The largest model described in the Llama 3 paper has 405 billion parameters.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "Our largest model is a dense Transformer with 405B parameters"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "Our largest model is dense Transformer with 405B parameters"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 2,
+        "quote": "language models with 8B, 70B, and 405B parameters"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "we pre-trained a flagship model with 405B trainable parameters"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 7,
+        "quote": "We display settings for 8B, 70B, and 405B language models"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 8,
+        "quote": "we ultimately decided to train a flagship model with 405B parameters"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 44,
+        "quote": "our largest parameter size Llama 3 405B model"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 69,
+        "quote": "Despite containing 405B parameters"
+      }
+    ]
+  },
+  {
+    "id": 18,
+    "question": "What context window does the largest Llama 3 model support?",
+    "reference": "The largest Llama 3 model supports a context window of up to 128K tokens.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "with 405B parameters and a context window of up to 128K tokens"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "processing information in a context window of up to 128K tokens"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 3,
+        "quote": "increases the supported context window to 128K tokens"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 14,
+        "quote": "to support context windows of up to 128K tokens"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 24,
+        "quote": "we extend the context length of Llama 3 from 8K tokens to 128K tokens"
+      }
+    ]
+  },
+  {
+    "id": 19,
+    "question": "What capabilities are natively supported by Llama 3 models?",
+    "reference": "Llama 3 natively supports multilinguality, coding, reasoning, and tool usage.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "natively support multilinguality, coding, reasoning, and tool usage"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "natively supports multilinguality, coding, reasoning, and tool usage"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 3,
+        "quote": "write high-quality code, solve complex reasoning problems, and use tools"
+      }
+    ]
+  },
+  {
+    "id": 20,
+    "question": "How many multilingual tokens were used to pre-train Llama 3?",
+    "reference": "Llama 3 was pre-trained on approximately 15 trillion multilingual tokens.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "on a corpus of about 15T multilingual tokens"
+      }
+    ]
+  },
+  {
+    "id": 21,
+    "question": "What training scale in FLOPs was used for the flagship Llama 3 model?",
+    "reference": "The flagship Llama 3 model was trained using approximately 3.8 × 10^25 FLOPs.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "our flagship language model was pre-trained using 3.8 × 1025 FLOPs"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 7,
+        "quote": "for our training budget of 3.8 × 1025 FLOPs"
+      }
+    ]
+  },
+  {
+    "id": 22,
+    "question": "What are the two major stages in developing Llama 3?",
+    "reference": "The two major stages in developing Llama 3 are pre-training and post-training.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 3,
+        "quote": "language models comprises two main stages: • Language model pre-training",
+        "part": "pre-training"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 3,
+        "quote": "Language model post-training. The pre-trained language model has a rich understanding of language",
+        "part": "post-training"
+      }
+    ]
+  },
+  {
+    "id": 23,
+    "question": "What architecture does Llama 3 primarily use?",
+    "reference": "Llama 3 primarily uses a standard dense Transformer architecture.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "Our largest model is a dense Transformer"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 1,
+        "quote": "Our largest model is dense Transformer"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 2,
+        "quote": "we opt for a standard dense Transformer model architecture"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 6,
+        "quote": "Llama 3 uses a standard, dense Transformer architecture"
+      },
+      {
+        "source": "Llama3.pdf",
+        "page": 4,
+        "quote": "Llama 3 is a Transformer language model trained to predict the next token"
+      }
+    ]
+  },
+  {
+    "id": 24,
+    "question": "What attention technique does Llama 3 use to improve inference efficiency?",
+    "reference": "Llama 3 uses grouped query attention (GQA) with 8 key-value heads to improve inference efficiency.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 6,
+        "quote": "with 8 key-value heads to improve inference speed"
+      }
+    ]
+  },
+  {
+    "id": 25,
+    "question": "What percentage of the final Llama 3 data mix consists of code tokens?",
+    "reference": "Approximately 17% of the final Llama 3 data mix consists of code tokens.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 6,
+        "quote": "17% code tokens, and 8% multilingual tokens"
+      }
+    ]
+  },
+  {
+    "id": 26,
+    "question": "What percentage of the final Llama 3 data mix consists of multilingual tokens?",
+    "reference": "Approximately 8% of the final Llama 3 data mix consists of multilingual tokens.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 6,
+        "quote": "17% code tokens, and 8% multilingual tokens"
+      }
+    ]
+  },
+  {
+    "id": 27,
+    "question": "Why does Llama 3 remove markdown markers during preprocessing?",
+    "reference": "Llama 3 removes markdown markers because experiments showed markdown harmed performance compared to plain text.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 5,
+        "quote": "We find markdown is harmful to the performance of a model"
+      }
+    ]
+  },
+  {
+    "id": 28,
+    "question": "What de-duplication strategies are applied to web data when curating Llama 3 pre-training data?",
+    "reference": "Llama 3 applies URL-level, document-level, and line-level de-duplication to its web pre-training data.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "Llama3.pdf",
+        "page": 5,
+        "quote": "We apply several rounds of de-duplication at the URL, document, and line level"
+      }
+    ]
+  },
+  {
+    "id": 29,
+    "question": "What is TorchDynamo in PyTorch 2?",
+    "reference": "TorchDynamo is a Python-level just-in-time compiler introduced in PyTorch 2 for dynamic graph capture.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 1,
+        "quote": "TorchDynamo is a Python-level just-in-time (JIT) compiler that enables graph compilation"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "TorchDynamo is a Python-level JIT compiler designed to allow graph compilation"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 4,
+        "quote": "TorchDynamo is a Python bytecode to Python bytecode translator"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 5,
+        "quote": "TorchDynamo modifies eval_frame to replace this standard CPython interpreter loop"
+      }
+    ]
+  },
+  {
+    "id": 30,
+    "question": "What is TorchInductor in PyTorch 2?",
+    "reference": "TorchInductor is the default compiler backend for TorchDynamo in PyTorch 2.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "TorchInductor is the default compiler backend for TorchDynamo"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "TorchInductor is a new compiler backend for TorchDynamo"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 5,
+        "quote": "This defaults to TorchInductor"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 8,
+        "quote": "We created TorchInductor as a reference compiler backend"
+      }
+    ]
+  },
+  {
+    "id": 31,
+    "question": "What does torch.compile provide in PyTorch 2?",
+    "reference": "torch.compile provides graph compilation and compiler optimizations for PyTorch programs while preserving eager execution flexibility.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 1,
+        "quote": "enables graph compilation in PyTorch programs without sacrificing the flexibility"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "These extensions provide a new way to apply optimizations through compilers in eager mode frameworks"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "designed to allow graph compilation in PyTorch programs while retaining the full flexibility"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 15,
+        "quote": "deliver speedups through graph compilation in PyTorch programs while retaining the flexibility"
+      }
+    ]
+  },
+  {
+    "id": 32,
+    "question": "How does TorchDynamo capture computation graphs?",
+    "reference": "TorchDynamo captures graphs by dynamically modifying Python bytecode before execution and extracting FX graphs.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 1,
+        "quote": "It achieves this by dynamically modifying Python bytecode"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "It rewrites Python bytecode in order to extract sequences of PyTorch operations"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 5,
+        "quote": "a custom CPython frame evaluation hook will rewrite the bytecode"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "before execution and extracting sequences of PyTorch operations into an FX graph"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 4,
+        "quote": "extracts PyTorch operations from the original bytecode"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 5,
+        "quote": "of the function bytecode to extract an FX graph"
+      }
+    ]
+  },
+  {
+    "id": 33,
+    "question": "What languages does TorchInductor generate code for?",
+    "reference": "TorchInductor generates Triton code for GPUs and C++ code for CPUs.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "Triton for GPUs and C++ for CPUs"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "for GPUs and C++/OpenMP [15] for CPUs"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 8,
+        "quote": "TorchInductor generates both Triton and C++ as output code"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 9,
+        "quote": "writes out Triton or C++ code"
+      }
+    ]
+  },
+  {
+    "id": 34,
+    "question": "What inference speedup does TorchInductor achieve on NVIDIA A100 GPUs?",
+    "reference": "TorchInductor achieves a 2.27× inference geometric mean speedup on NVIDIA A100 GPUs across real-world models.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "inference and 1.41× training geometric mean speedup on an NVIDIA A100 GPU"
+      }
+    ]
+  },
+  {
+    "id": 35,
+    "question": "Why are eager mode frameworks preferred by many researchers?",
+    "reference": "Researchers prefer eager mode frameworks because they are easier to understand and debug using standard Python tools.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "The eager mode model is easier to understand and can be debugged using standard tools"
+      }
+    ]
+  },
+  {
+    "id": 36,
+    "question": "What limitation do eager mode frameworks have compared to graph mode frameworks?",
+    "reference": "Eager mode frameworks make graph-level compiler optimizations more difficult because execution occurs operator-by-operator.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "they make it harder to apply graph-level optimizations through compilers"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 2,
+        "quote": "The framework only has visibility of a single operator at a time"
+      }
+    ]
+  },
+  {
+    "id": 37,
+    "question": "Why is torch.jit.trace considered unsound?",
+    "reference": "torch.jit.trace is considered unsound because it specializes execution paths based on example inputs and may produce incorrect behavior for different inputs.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 3,
+        "quote": "torch.jit.trace does not capture any control flow in Python"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 3,
+        "quote": "Since the path through the program is specialized on the example input"
+      }
+    ]
+  },
+  {
+    "id": 38,
+    "question": "What challenge does torch.jit.script face when capturing Python programs?",
+    "reference": "torch.jit.script struggles because it attempts to statically reimplement the full semantics of Python.",
+    "ci_gate": false,
+    "evidence": [
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 3,
+        "quote": "it is trying to reimplement all of Python as a static language"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 3,
+        "quote": "encountering an unimplemented component of Python makes the entire program unfit for capture"
+      },
+      {
+        "source": "pytorch2-2.pdf",
+        "page": 3,
+        "quote": "torch.jit.script only supports a subset of Python"
+      }
+    ]
+  },
+  {
+    "id": 39,
+    "question": "What is the main drawback of standard attention implementations?",
+    "reference": "The main drawback of standard attention implementations is that they materialize the attention matrices, which takes quadratic memory and causes slow memory reads and writes.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "its runtime and memory increase quadratically in the sequence length"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "the attention layer at their heart has runtime and memory requirements quadratic in the input sequence length"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 3,
+        "quote": "Standard attention implementations materialize the matrices S and P to HBM"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 3,
+        "quote": "due to having to materialize S and P"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 3,
+        "quote": "the large number of memory accesses translates to slow wall-clock time"
+      }
+    ]
+  },
+  {
+    "id": 40,
+    "question": "Why is FlashAttention considered more memory efficient than standard attention?",
+    "reference": "FlashAttention is more memory efficient because it reduces memory usage from quadratic to linear in sequence length.",
+    "ci_gate": true,
+    "evidence": [
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "bring significant memory saving (linear instead of quadratic)"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 1,
+        "quote": "reduce memory usage from quadratic to linear in sequence length"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "memory required in linear in sequence length"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 3,
+        "quote": "without writing the large intermediate matrices S and P to HBM"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 4,
+        "quote": "while avoiding expensive memory reads/writes of the intermediate matrices S and P"
+      },
+      {
+        "source": "FlashAttention2.pdf",
+        "page": 5,
+        "quote": "avoids having to store large intermediate values"
+      }
+    ]
+  }
+]
