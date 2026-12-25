@@ -109,6 +109,11 @@ class Storage:
             conn.execute(insert(sessions).values(token_hash=token_hash(token), created_at=now, last_used_at=now))
             return token, True
 
+    def has_session(self, token):
+        with self.lock, self.engine.connect() as conn:
+            query = select(sessions.c.token_hash).where(sessions.c.token_hash == token_hash(token))
+            return conn.scalar(query) is not None
+
     def delete_session(self, token):
         with self.lock, self.engine.begin() as conn:
             cleanup(conn, utcnow())

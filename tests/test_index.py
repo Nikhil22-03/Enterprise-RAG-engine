@@ -98,3 +98,9 @@ def test_a_missing_index_stops_startup_before_the_models_load(tmp_path, monkeypa
     with pytest.raises(RuntimeError, match="Missing index"):
         with TestClient(main.app):
             pass
+
+
+def test_an_interrupted_swap_says_how_to_recover(tmp_path):
+    (tmp_path / "index.old").mkdir()
+    with pytest.raises(RuntimeError, match="interrupted"):
+        retrieval.require_index(str(tmp_path / "index"))

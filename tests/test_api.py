@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore, Event
 
 import groq
 import httpx
@@ -393,3 +394,58 @@ def test_only_questions_reach_langfuse_and_logs_name_the_route(api, monkeypatch,
     assert len(observed) == 1
     assert "GET /health status=200" in caplog.text and "POST /ask status=200" in caplog.text
     assert "GET - status=404" in caplog.text and QUESTION not in caplog.text
+
+
+def test_a_late_answer_does_not_bring_back_a_deleted_chat(api):
+    def delete_meanwhile(_):
+        token = api.cookies["session"]
+        main.app.state.storage.delete_session(token)
+        return ModelAnswer(answerable=True, answer="late", sources=[1])
+
+    ask(api).raise_for_status()
+    main.app.state.answerer.generator = RunnableLambda(delete_meanwhile)
+    late = ask(api)
+    assert late.status_code == 200
+    assert "set-cookie" not in late.headers
+
+
+def test_a_failed_answer_keeps_the_session(api):
+    main.app.state.answerer = fake_answerer(UnusableReply())
+    failed = ask(api)
+    assert failed.status_code == 503
+    assert "session" in failed.cookies
+
+
+def test_too_many_questions_at_once_leave_the_rest_of_the_app_working(api, monkeypatch):
+    monkeypatch.setattr(main, "asking", BoundedSemaphore(1))
+    started, finish = Event(), Event()
+
+    def slow(_):
+        started.set()
+        assert finish.wait(10)
+        return ModelAnswer(answerable=True, answer="done", sources=[1])
+
+    main.app.state.answerer.generator = RunnableLambda(slow)
+    other = TestClient(main.app, base_url="https://testserver")
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(ask, api)
+        try:
+            assert started.wait(10)
+            busy = ask(other)
+            assert (busy.status_code, busy.json()) == (503, {"detail": BUSY})
+            assert "set-cookie" not in busy.headers
+            assert other.get("/health").status_code == 200
+            assert other.delete("/session").status_code == 204
+        finally:
+            finish.set()
+        assert first.result().status_code == 200
+    with main.app.state.storage.engine.connect() as conn:
+        assert len(conn.execute(select(usage)).all()) == 1  # the busy visitor lost no question
+    assert ask(other).status_code == 200  # the place is free again
+
+
+def test_an_answer_with_a_character_postgresql_rejects_is_still_saved():
+    from answering import parse_answer
+
+    reply = AIMessage('{"answerable": true, "answer": "a\\u0000b", "sources": [1]}')
+    assert parse_answer(reply).answer == "ab"

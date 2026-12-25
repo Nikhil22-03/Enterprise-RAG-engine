@@ -45,6 +45,7 @@ def parse_answer(message):
         answer = ModelAnswer.model_validate_json(complete_text(message))
     except ValidationError as error:
         raise UnusableReply() from error
+    answer.answer = answer.answer.replace("\x00", "")  # PostgreSQL cannot store this character
     if answer.answerable and not answer.answer.strip():
         raise UnusableReply()
     return answer

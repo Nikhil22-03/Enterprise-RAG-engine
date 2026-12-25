@@ -3,6 +3,7 @@ import math
 import os
 import secrets
 from contextlib import asynccontextmanager
+from threading import BoundedSemaphore
 from typing import Annotated
 
 import yaml
@@ -17,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from answering import build_answerer
 from models import FALLBACK_MODEL, make_answer_llm
-from request_safety import ModelUsage, RequestMiddleware, network_hash
+from request_safety import BUSY, ModelUsage, RequestMiddleware, network_hash
 from retrieval import load_embedding_function, load_prebuilt_retriever, require_index
 from storage import DEFAULT_URL, SESSION_AGE, Storage
 
@@ -32,6 +33,10 @@ for name in ("httpx", "httpx2", "sentence_transformers"):  # at INFO: a line per
     logging.getLogger(name).setLevel(logging.WARNING)
 
 PROCESS_IP_KEY = secrets.token_bytes(32)
+
+# Questions answered at the same time. More are turned away at once instead of waiting,
+# so they cannot hold all of the server's 40 threads.
+asking = BoundedSemaphore(8)
 
 
 @asynccontextmanager
@@ -129,7 +134,7 @@ def page():
 
 
 @app.get("/health")
-def health():
+async def health():  # async, so it answers even when every thread is busy
     if getattr(app.state, "answerer", None) is None:
         raise HTTPException(status_code=503, detail="Retriever not initialized.")
     return {"status": "ok"}
@@ -139,7 +144,15 @@ def health():
 def ask_question(chat: ChatRequest, request: Request):
     if getattr(app.state, "answerer", None) is None:
         raise HTTPException(status_code=503, detail="Retriever not initialized.")
+    if not asking.acquire(blocking=False):  # checked first, so it uses up none of the visitor's questions
+        raise HTTPException(status_code=503, detail=BUSY)
+    try:
+        return answer_question(chat, request)
+    finally:
+        asking.release()
 
+
+def answer_question(chat: ChatRequest, request: Request) -> ChatResponse:
     storage = app.state.storage
     token, issued = storage.open_session(request.cookies.get("session"))
     network = network_hash(request, app.state.trusted_hops, app.state.ip_key)
@@ -150,18 +163,23 @@ def ask_question(chat: ChatRequest, request: Request):
         name, seconds = limit
         raise HTTPException(status_code=429, detail=limit_message(name, seconds), headers={"Retry-After": str(seconds)})
 
-    # Sent with every answer, so the cookie lasts 30 days from the last question, like the chat.
-    response = Response()
-    response.set_cookie("session", token, max_age=int(SESSION_AGE.total_seconds()), path="/",
-                        httponly=True, samesite="strict", secure=app.state.cookie_secure)
-    request.state.session_cookie = response.headers["set-cookie"].encode("latin1")
-
     request.state.usage = ModelUsage()
     request.state.timings = {}
     config = {"callbacks": [request.state.usage]}
-    reply = app.state.answerer.reply(chat.query, storage.history(token), config=config, timings=request.state.timings)
-    request.state.refused = reply.refused
-    storage.save_exchange(token, chat.query, reply.answer, reply.citations)
+    try:
+        reply = app.state.answerer.reply(
+            chat.query, storage.history(token), config=config, timings=request.state.timings
+        )
+        request.state.refused = reply.refused
+        storage.save_exchange(token, chat.query, reply.answer, reply.citations)
+    finally:
+        # Sent with every answer, so the cookie lasts 30 days from the last question, like the chat.
+        # Not sent if the chat was deleted meanwhile: it would replace the cookie of a newer chat.
+        if storage.has_session(token):
+            response = Response()
+            response.set_cookie("session", token, max_age=int(SESSION_AGE.total_seconds()), path="/",
+                                httponly=True, samesite="strict", secure=app.state.cookie_secure)
+            request.state.session_cookie = response.headers["set-cookie"].encode("latin1")
     return ChatResponse(answer=reply.answer, citations=reply.citations, refused=reply.refused)
 
 

@@ -40,5 +40,11 @@ def test_answer_clients_use_the_requested_model_and_disable_sdk_retries(started_
     assert llm.max_retries == 0
 
 
+def test_the_server_starts_with_private_logs_and_one_process():
+    command = (ROOT / "start.sh").read_text(encoding="utf-8").splitlines()[-1]
+    for option in ("--workers 1", "--no-access-log", "--ws none", "--no-proxy-headers"):
+        assert option in command
+
+
 def test_judge_model_differs_from_answering_model():
     assert models.JUDGE_MODEL != models.ANSWER_MODEL

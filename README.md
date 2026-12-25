@@ -17,8 +17,8 @@ One FastAPI process serves the page, the API and the search, in one Docker conta
 * **Checked Citations and Refusals:** The model returns the numbers of the sources it used. Code drops invalid numbers, cites only what is left, and refuses if nothing is left or the model says the documents don't contain the answer. It does not check that a cited page supports each sentence, so an answer can still come from the wrong passage (see Q28 [below](#answer-quality)).
 * **Follow-up Questions:** A follow-up such as "does it affect performance?" is rewritten into one standalone question, which is used for both search and answering.
 * **Private Sessions:** The server issues a random session in a secure cookie and stores only its hash. Chats expire 30 days after their last question and are removed the next time the app starts or anyone asks something. "Delete chat" removes one at once.
-* **Limits:** 500 characters per question; 3 questions a minute and 15 a day per session; 40 a day per network; 80 a day in total. A visitor who clears the cookie gets a new session, but not a new network limit. The counts are in the database, so they survive a restart.
-* **Groq Failures:** each call times out after 20 seconds. Connection and server errors get one quick retry; then, or straight away for other failures, the fallback model answers. If that fails too, the visitor sees a "busy" message.
+* **Limits:** 500 characters per question; 3 questions a minute and 15 a day per session; 40 a day per network; 80 a day in total; 8 answered at the same time. A visitor who clears the cookie gets a new session, but not a new network limit. The counts are in the database, so they survive a restart; the network count also needs `IP_HASH_KEY` to be set.
+* **Groq Failures:** a call is given up after about 20 seconds without a response. Connection and server errors get one quick retry; then, or straight away for a timeout, a rate limit or any other failure, the fallback model answers. If that fails too, the visitor sees a "busy" message, or a general error if the fallback rejects the request.
 * **Private Monitoring:** Logs get the route, status, duration, model and error types; **Langfuse** also gets token counts and the time of each step. Neither gets questions, answers or addresses; tests check this.
 * **Tests and Evaluation:** Unit and retrieval tests run on every push. A 20-question [Ragas](#answer-quality) gate runs on request.
 * **Offline Indexing / Online Serving Split:** Document parsing and embedding happen once, offline (`build_index.py`), ideally with GPU access. The deployed container only ever *loads* the resulting Chroma index — it never re-embeds documents at startup, keeping cold boot fast on CPU-only infrastructure.
@@ -108,7 +108,7 @@ One-off measurements from 24 December 2026, on a laptop, one question at a time.
 * A full answer took 3.5 to 4.8 s in the server (8 questions, too few for a p95).
 * Reranking is most of that time. Several visitors asking at once share the 2 CPUs and wait longer; that has not been measured.
 * The container is ready about 15 s after starting.
-* On Groq's free plan (100 requests a day per model), expect a small pilot, not a campus: about 50 to 100 questions a day.
+* On Groq's free plan (100 requests a day per model), expect a small pilot, not a campus: about 50 to 80 questions a day.
 
 ## 🏗 Setup — Local Development
 
@@ -137,7 +137,7 @@ This parses `data/*.pdf`, splits it into 1200-character chunks and saves the ind
 
 **4. Run the app:**
 ```bash
-uvicorn main:app --reload
+uvicorn main:app --reload --ws none
 ```
 Open `http://localhost:8000`. If your browser drops the session cookie over plain HTTP, set `COOKIE_SECURE=false`.
 
