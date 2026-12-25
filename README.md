@@ -14,7 +14,7 @@ One FastAPI process serves the page, the API and the search, in one Docker conta
 
 * **Environment-Aware Inference:** Automatically selects the best available embedding backend — CUDA GPU, AMD GPU via DirectML (local Windows development), or CPU (containerized/cloud deployment) — with no code changes. `requirements.txt` installs CPU-only PyTorch, so for a GPU install a CUDA build of PyTorch or `torch-directml` yourself.
 * **Hybrid Retrieval:** BM25 keyword search and `bge-small-en-v1.5` embeddings each return 20 chunks. Their rankings are fused, a cross-encoder reranks the best 15, and the top 5 go to the model. [Measured below](#retrieval).
-* **Checked Citations and Refusals:** The model returns the numbers of the sources it used. Code drops invalid numbers, cites only what is left, and refuses if nothing is left or the model says the documents don't contain the answer. It does not check that a cited page supports each sentence.
+* **Checked Citations and Refusals:** The model returns the numbers of the sources it used. Code drops invalid numbers, cites only what is left, and refuses if nothing is left or the model says the documents don't contain the answer. It does not check that a cited page supports each sentence, so an answer can still come from the wrong passage (see Q28 [below](#answer-quality)).
 * **Follow-up Questions:** A follow-up such as "does it affect performance?" is rewritten into one standalone question, which is used for both search and answering.
 * **Private Sessions:** The server issues a random session in a secure cookie and stores only its hash. Chats expire 30 days after their last question and are removed the next time the app starts or anyone asks something. "Delete chat" removes one at once.
 * **Limits:** 500 characters per question; 3 questions a minute and 15 a day per session; 40 a day per network; 80 a day in total. A visitor who clears the cookie gets a new session, but not a new network limit. The counts are in the database, so they survive a restart.
@@ -66,15 +66,21 @@ Reproduce with `python -m evaluation.compare_retrieval --out results.json` (no A
 
 Two question sets are used on purpose:
 
-* **Full benchmark, 40 questions:** run by hand for the numbers worth reporting. Groq's free limit spreads it over two days: `python -m evaluation.run_ragas --out evaluation/results/full.json`.
+* **Full benchmark, 40 questions:** run by hand for the numbers worth reporting. Groq's free daily limit spreads it over two days, and the judge's requests are spaced out to stay under its limits per minute: `python -m evaluation.run_ragas --out my_run.json`.
 * **CI gate, 20 of those 40:** `test_rag.py`, kept small so CI stays fast. It fails if faithfulness or answer relevancy is below 0.85, or if more than 5% of the scores for either metric are missing.
 
 Both sets measure the main model only, not the fallback. Faithfulness and answer relevancy never look at the reference answer, so a confident answer from the wrong passage can still score well. Two more checks are reported but do not fail the gate yet: whether the judge finds that the answer agrees with the reference (correctness), and whether the answer cites a labelled page.
 
-| Run | Faithfulness | Answer relevancy | Failed judge scores |
-| :--- | :--- | :--- | :--- |
-| Original, 40 questions (`rag_core_dual.ipynb`) | 0.9412 | 0.9135 | 2 of 80 |
-| Current system, 40 questions | not finished | not finished | |
+| Run | Faithfulness | Answer relevancy | Agrees with the reference | Failed judge scores |
+| :--- | :--- | :--- | :--- | :--- |
+| Original, 40 questions (`rag_core_dual.ipynb`) | 0.9412 | 0.9135 | not measured | 2 of 80 |
+| Before the switch to `bge-small`, 40 questions, 24–25 December 2026 | 0.934 | 0.937 | 37 of 40 (0.925) | 0 of 117 |
+
+* **The current search has not had this check yet.** It uses `bge-small` and reranks 15 results instead of all of them; its retrieval scores are [above](#retrieval).
+* **The three wrong answers in that run:** for Q27 and Q28 the search missed the evidence. The app refused Q27 (scored 0) and answered Q28 from the wrong section. For Q37 it had the evidence but left out the main reason.
+* The refused Q27 counts as 0 in all three columns without asking the judge, so 117 scores were judged, not 120.
+* 36 of 40 answers cite a labelled page. Q22 is one of the four that don't, but it is right: page 1 also has the answer, and only page 3 is labelled.
+* **The judge is not perfectly steady.** Four answers were judged again for faithfulness and one moved from 1.00 to 0.75, so small differences mean little. The table keeps the first scores; the repeats were a separate check and are not saved. Every answer and first score is in [`evaluation/results/full.json`](evaluation/results/full.json).
 
 The original run used `llama-3.1-8b-instant` both to answer and to judge itself. Groq shut that model down in August 2026, and the questions, retrieval and judge have changed since, so the two rows are not directly comparable. Both failed scores were for faithfulness, so 0.9412 is the average of 38 questions, not 40. Failed scores are now retried once and reported.
 
