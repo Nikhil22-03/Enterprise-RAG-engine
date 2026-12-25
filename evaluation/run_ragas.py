@@ -2,8 +2,9 @@
 
     python -m evaluation.run_ragas --out evaluation/results/full.json
 
-Groq's free plan allows 100 requests a day per model. When a limit is hit, run
-the same command again later and it continues where it stopped.
+Groq's free plan allows 100 requests a day per model. When that limit is hit, run
+the same command again later and it continues where it stopped. Limits per minute
+are waited out.
 """
 
 import argparse
@@ -12,10 +13,12 @@ import json
 import math
 import os
 import sqlite3
+import time
 from importlib.metadata import version
 from pathlib import Path
 
 from groq import APIStatusError, RateLimitError
+from langchain_core.rate_limiters import InMemoryRateLimiter
 
 from evaluation.evidence import ROOT, load_questions
 from evaluation.scores import Summary, fill_failed, is_failed, summarise
@@ -38,9 +41,25 @@ Extra detail and different wording are fine. Reply with one word: CORRECT or INC
 ANSWER_FILES = ("answering.py", "retrieval.py", "models.py", "prompts.yaml")
 FAILED = "failed"  # NaN is not valid JSON
 
+# Groq's free plan can also limit the judge to 1,000 output tokens a minute.
+SECONDS_BETWEEN_JUDGE_REQUESTS = 15
+LIMIT_WAITS = (65, 65, 130)  # seconds to wait when a limit per minute is hit anyway
+
 
 class LimitReached(RuntimeError):
     pass
+
+
+def wait_out_minute_limits(call):
+    """Runs call(). Waits when a limit per minute is hit; a limit per day ends the run."""
+    for wait in (*LIMIT_WAITS, None):
+        try:
+            return call()
+        except RateLimitError as error:
+            if wait is None or "per day" in str(error):
+                raise LimitReached(str(error)) from error
+            print(f"Groq's limit per minute was hit; waiting {wait} seconds", flush=True)
+            time.sleep(wait)
 
 
 def is_setup_error(error: Exception) -> bool:
@@ -100,10 +119,7 @@ def add_answers(run: dict, questions: list[dict], answerer, path: Path | None) -
         if saved and (saved["question"], saved["reference"]) == (q["question"], q["reference"]):
             saved["cited_labelled_page"] = cites_labelled_page(q, saved["citations"])  # labels may have changed
             continue
-        try:
-            reply = answerer.reply(q["question"], [])
-        except RateLimitError as error:
-            raise LimitReached(str(error)) from error
+        reply = wait_out_minute_limits(lambda: answerer.reply(q["question"], []))
         run["rows"][str(q["id"])] = {
             "question": q["question"], "reference": q["reference"], "answer": reply.answer,
             "citations": reply.citations, "cited_labelled_page": cites_labelled_page(q, reply.citations), "refused": reply.refused,
@@ -148,6 +164,7 @@ def make_judge(embeddings):
     from ragas.run_config import RunConfig
 
     llm = make_judge_llm()
+    llm.rate_limiter = InMemoryRateLimiter(requests_per_second=1 / SECONDS_BETWEEN_JUDGE_REQUESTS, max_bucket_size=1)
     metrics = {"faithfulness": Faithfulness(), "answer_relevancy": AnswerRelevancy(strictness=1)}
 
     def correctness(row: dict) -> float:
@@ -165,9 +182,10 @@ def make_judge(embeddings):
 
     def judge(metric: str, row: dict) -> float:
         try:
-            return correctness(row) if metric == "correctness" else ragas_score(metric, row)
-        except RateLimitError as error:
-            raise LimitReached(str(error)) from error
+            return wait_out_minute_limits(
+                lambda: correctness(row) if metric == "correctness" else ragas_score(metric, row))
+        except LimitReached:
+            raise
         except Exception as error:
             if is_setup_error(error):
                 raise

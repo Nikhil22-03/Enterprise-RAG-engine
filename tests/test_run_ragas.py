@@ -13,14 +13,18 @@ QUESTIONS = [{"id": i, "question": f"q{i}", "reference": f"r{i}",
 VERSION = {"commit": "abc"}
 
 
+def rate_limit(period):
+    response = httpx.Response(429, request=httpx.Request("POST", "https://example.test"))
+    return RateLimitError(f"Rate limit reached on requests per {period}", response=response, body=None)
+
+
 class FakeAnswerer:
     def __init__(self, refuse=(), limit_after=99):
         self.refuse, self.limit_after, self.asked = refuse, limit_after, []
 
     def reply(self, question, history):
         if len(self.asked) >= self.limit_after:
-            response = httpx.Response(429, request=httpx.Request("POST", "https://example.test"))
-            raise RateLimitError("daily limit", response=response, body=None)
+            raise rate_limit("day (RPD)")
         self.asked.append(question)
         return SimpleNamespace(answer="a", citations=["a.pdf (Page 1)"], refused=question in self.refuse, documents=[])
 
@@ -111,6 +115,59 @@ def test_setup_errors_stop_the_run_instead_of_counting_as_failed_scores(monkeypa
     judge = run_ragas.make_judge(embeddings=None)
     with pytest.raises(APIStatusError):
         judge("correctness", {"question": "q", "reference": "r", "answer": "a"})
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    waited = []
+    monkeypatch.setattr(run_ragas.time, "sleep", waited.append)
+    return waited
+
+
+def judge_that_hits(monkeypatch, *errors):
+    """A judge whose requests raise the given errors first, then answer CORRECT."""
+    pending = list(errors)
+
+    class Limited:
+        def invoke(self, _):
+            if pending:
+                raise pending.pop(0)
+            return SimpleNamespace(content="CORRECT")
+
+    monkeypatch.setattr(run_ragas, "make_judge_llm", Limited)
+    judge = run_ragas.make_judge(embeddings=None)
+    return lambda: judge("correctness", {"question": "q", "reference": "r", "answer": "a"})
+
+
+def test_a_limit_per_minute_is_waited_out(monkeypatch, waits):
+    judge = judge_that_hits(monkeypatch, rate_limit("minute (OTPM)"), rate_limit("minute (OTPM)"))
+    assert judge() == 1.0
+    assert waits == [65, 65]
+
+
+def test_a_limit_per_day_stops_the_run_without_waiting(monkeypatch, waits):
+    judge = judge_that_hits(monkeypatch, rate_limit("day (RPD)"))
+    with pytest.raises(LimitReached):
+        judge()
+    assert waits == []
+
+
+def test_a_limit_per_minute_that_never_clears_stops_the_run(monkeypatch, waits):
+    judge = judge_that_hits(monkeypatch, *[rate_limit("minute (OTPM)")] * 4)
+    with pytest.raises(LimitReached):
+        judge()
+    assert waits == list(run_ragas.LIMIT_WAITS)
+
+
+def test_judge_requests_are_spaced_out(monkeypatch):
+    class Judge:
+        rate_limiter = None
+
+    llm = Judge()
+    monkeypatch.setattr(run_ragas, "make_judge_llm", lambda: llm)
+    run_ragas.make_judge(embeddings=None)
+    assert llm.rate_limiter.requests_per_second == 1 / run_ragas.SECONDS_BETWEEN_JUDGE_REQUESTS
+    assert llm.rate_limiter.max_bucket_size == 1
 
 
 def test_only_a_reworded_question_is_answered_again():

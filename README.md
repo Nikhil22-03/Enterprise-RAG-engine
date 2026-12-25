@@ -61,15 +61,19 @@ Reproduce with `python -m evaluation.compare_retrieval --out results.json` (no A
 
 Two question sets are used on purpose:
 
-* **Full benchmark, 40 questions:** run by hand for the numbers worth reporting. Groq's free limit spreads it over two days: `python -m evaluation.run_ragas --out evaluation/results/full.json`.
+* **Full benchmark, 40 questions:** run by hand for the numbers worth reporting. Groq's free daily limit spreads it over two days, and the judge's requests are spaced out to stay under its limits per minute: `python -m evaluation.run_ragas --out my_run.json`.
 * **CI gate, 20 of those 40:** `test_rag.py`, kept small so CI stays fast. It fails if faithfulness or answer relevancy is below 0.85, or if more than 5% of the scores for either metric are missing.
 
 Faithfulness and answer relevancy never look at the reference answer, so a confident answer from the wrong passage can still score well. Two more checks are reported but do not fail the gate yet: whether the judge finds that the answer agrees with the reference (correctness), and whether the answer cites a labelled page.
 
-| Run | Faithfulness | Answer relevancy | Failed judge scores |
-| :--- | :--- | :--- | :--- |
-| Original, 40 questions (`rag_core_dual.ipynb`) | 0.9412 | 0.9135 | 2 of 80 |
-| Current system, 40 questions | not finished | not finished | |
+| Run | Faithfulness | Answer relevancy | Agrees with the reference | Failed judge scores |
+| :--- | :--- | :--- | :--- | :--- |
+| Original, 40 questions (`rag_core_dual.ipynb`) | 0.9412 | 0.9135 | not measured | 2 of 80 |
+| Current system, 40 questions, 24–25 December 2026 | 0.934 | 0.937 | 37 of 40 (0.925) | 0 of 120 |
+
+* **The three wrong answers:** for Q27 and Q28 the search missed the evidence. The app refused Q27 (scored 0) and answered Q28 from the wrong section. For Q37 it had the evidence but left out the main reason.
+* 36 of 40 answers cite a labelled page.
+* **The judge is not perfectly steady.** Four answers were judged again for faithfulness and one moved from 1.00 to 0.75, so small differences mean little. The table keeps the first scores. Every answer and score is in [`evaluation/results/full.json`](evaluation/results/full.json).
 
 The original run used `llama-3.1-8b-instant` both to answer and to judge itself. Groq shut that model down in August 2026, and the questions, retrieval and judge have changed since, so the two rows are not directly comparable. Both failed scores were for faithfulness, so 0.9412 is the average of 38 questions, not 40. Failed scores are now retried once and reported.
 
