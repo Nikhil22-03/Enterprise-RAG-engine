@@ -13,9 +13,9 @@ import json
 import math
 import os
 import sqlite3
-import time
 from importlib.metadata import version
 from pathlib import Path
+from time import sleep
 
 from groq import APIStatusError, RateLimitError
 from langchain_core.rate_limiters import InMemoryRateLimiter
@@ -41,6 +41,8 @@ Extra detail and different wording are fine. Reply with one word: CORRECT or INC
 ANSWER_FILES = ("answering.py", "retrieval.py", "models.py", "prompts.yaml")
 FAILED = "failed"  # NaN is not valid JSON
 
+os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")  # Ragas sends usage data by default
+
 # Groq's free plan can also limit the judge to 1,000 output tokens a minute.
 SECONDS_BETWEEN_JUDGE_REQUESTS = 15
 LIMIT_WAITS = (65, 65, 130)  # seconds to wait when a limit per minute is hit anyway
@@ -59,7 +61,7 @@ def wait_out_minute_limits(call):
             if wait is None or "per day" in str(error):
                 raise LimitReached(str(error)) from error
             print(f"Groq's limit per minute was hit; waiting {wait} seconds", flush=True)
-            time.sleep(wait)
+            sleep(wait)
 
 
 def is_setup_error(error: Exception) -> bool:
@@ -129,9 +131,9 @@ def add_answers(run: dict, questions: list[dict], answerer, path: Path | None) -
 
 
 def add_scores(run: dict, judge, path: Path | None) -> None:
-    """judge(metric, row) returns a score or NaN. Each failure gets one retry."""
-    for attempt in ("scores", "retry_scores"):
-        for metric in METRICS:
+    """judge(metric, row) returns a score or NaN. Each failure gets one retry, before the next metric starts."""
+    for metric in METRICS:
+        for attempt in ("scores", "retry_scores"):
             for row in run["rows"].values():
                 if attempt == "retry_scores" and row["scores"][metric] != FAILED:
                     continue
@@ -163,6 +165,7 @@ def make_judge(embeddings):
     from ragas.metrics import AnswerRelevancy, Faithfulness
     from ragas.run_config import RunConfig
 
+    # current_version() does not cover the metric settings below: use a new file if you change them.
     llm = make_judge_llm()
     llm.rate_limiter = InMemoryRateLimiter(requests_per_second=1 / SECONDS_BETWEEN_JUDGE_REQUESTS, max_bucket_size=1)
     metrics = {"faithfulness": Faithfulness(), "answer_relevancy": AnswerRelevancy(strictness=1)}
@@ -176,7 +179,10 @@ def make_judge(embeddings):
                 "contexts": [row["contexts"]], "ground_truth": [row["reference"]]}
         result = evaluate(
             Dataset.from_dict(data), metrics=[metrics[metric]], llm=llm, embeddings=embeddings,
-            raise_exceptions=True, show_progress=False, run_config=RunConfig(max_workers=1, max_retries=3),
+            raise_exceptions=True, show_progress=False,
+            # One attempt, because wait_out_minute_limits does the waiting. The long timeout leaves
+            # room for spaced requests; hitting it would record a missing score.
+            run_config=RunConfig(max_workers=1, max_retries=1, timeout=600),
         )
         return result[metric][0]
 

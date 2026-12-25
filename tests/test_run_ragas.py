@@ -4,9 +4,13 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from groq import APIStatusError, RateLimitError
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 
 from evaluation import run_ragas
 from evaluation.run_ragas import LimitReached, add_answers, add_scores, load_run, summaries
+from evaluation.scores import gate_problems
 
 QUESTIONS = [{"id": i, "question": f"q{i}", "reference": f"r{i}",
               "evidence": [{"source": "a.pdf", "page": i, "quote": "x"}]} for i in (1, 2)]
@@ -46,6 +50,17 @@ def test_a_failed_score_is_retried_once_and_good_scores_are_not_redone():
     add_scores(run, judge, None)
     assert calls.count(("faithfulness", "q1")) == 2 and calls.count(("faithfulness", "q2")) == 1
     assert [(s.failed, round(s.mean, 2)) for s in summaries(run)] == [(0, 0.9)] * 3
+
+
+def test_gated_metrics_are_retried_before_correctness_starts():
+    calls = []
+
+    def judge(metric, row):
+        calls.append(metric)
+        return math.nan if metric == "faithfulness" else 1.0
+
+    add_scores(new_run(), judge, None)
+    assert calls == ["faithfulness"] * 4 + ["answer_relevancy"] * 2 + ["correctness"] * 2
 
 
 def test_a_score_that_fails_twice_is_reported_as_failed():
@@ -120,7 +135,7 @@ def test_setup_errors_stop_the_run_instead_of_counting_as_failed_scores(monkeypa
 @pytest.fixture
 def waits(monkeypatch):
     waited = []
-    monkeypatch.setattr(run_ragas.time, "sleep", waited.append)
+    monkeypatch.setattr(run_ragas, "sleep", waited.append)
     return waited
 
 
@@ -159,6 +174,63 @@ def test_a_limit_per_minute_that_never_clears_stops_the_run(monkeypatch, waits):
     assert waits == list(run_ragas.LIMIT_WAITS)
 
 
+class ScriptedJudge(BaseChatModel):
+    """Goes through the real Ragas code: raises or returns each scripted step in order."""
+
+    steps: list
+
+    @property
+    def _llm_type(self):
+        return "scripted"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        step = self.steps.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        message = AIMessage(step, response_metadata={"finish_reason": "stop"})
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+def faithfulness_judge(monkeypatch, *steps):
+    monkeypatch.setattr(run_ragas, "SECONDS_BETWEEN_JUDGE_REQUESTS", 0.01)
+    monkeypatch.setattr(run_ragas, "make_judge_llm", lambda: ScriptedJudge(steps=list(steps)))
+    judge = run_ragas.make_judge(embeddings=None)
+    return lambda: judge("faithfulness", {"question": "q", "reference": "r", "answer": "a", "contexts": ["c"]})
+
+
+CLAIMS = '{"statements": ["a"]}'
+VERDICT = '{"statements": [{"statement": "a", "reason": "in c", "verdict": 1}]}'
+
+
+def test_a_limit_per_minute_inside_ragas_is_waited_out(monkeypatch, waits):
+    judge = faithfulness_judge(monkeypatch, CLAIMS, rate_limit("minute (OTPM)"), CLAIMS, VERDICT)
+    assert judge() == 1.0
+    assert waits == [65]
+
+
+def test_a_limit_per_day_inside_ragas_stops_the_run(monkeypatch, waits):
+    judge = faithfulness_judge(monkeypatch, CLAIMS, rate_limit("day (RPD)"))
+    with pytest.raises(LimitReached):
+        judge()
+    assert waits == []
+
+
+@pytest.mark.parametrize("missing, passes", [("correctness", True), ("answer_relevancy", False)])
+def test_only_missing_gated_scores_fail_the_gate(tmp_path, missing, passes):
+    def judge(metric, row):
+        if metric == missing:
+            raise LimitReached("daily limit")
+        return 0.9
+
+    path = tmp_path / "run.json"
+    run = load_run(path, VERSION)
+    add_answers(run, QUESTIONS, FakeAnswerer(), path)
+    with pytest.raises(LimitReached):
+        add_scores(run, judge, path)
+    problems = gate_problems(summaries(load_run(path, VERSION)), {"faithfulness": 0.85, "answer_relevancy": 0.85})
+    assert (problems == []) == passes
+
+
 def test_judge_requests_are_spaced_out(monkeypatch):
     class Judge:
         rate_limiter = None
@@ -166,7 +238,7 @@ def test_judge_requests_are_spaced_out(monkeypatch):
     llm = Judge()
     monkeypatch.setattr(run_ragas, "make_judge_llm", lambda: llm)
     run_ragas.make_judge(embeddings=None)
-    assert llm.rate_limiter.requests_per_second == 1 / run_ragas.SECONDS_BETWEEN_JUDGE_REQUESTS
+    assert llm.rate_limiter.requests_per_second == pytest.approx(1 / 15)  # Groq failed the run when unspaced
     assert llm.rate_limiter.max_bucket_size == 1
 
 

@@ -14,7 +14,7 @@ This system uses a decoupled split-brain architecture: a FastAPI backend manages
 
 * **Environment-Aware Inference:** Automatically selects the best available embedding backend — CUDA GPU, AMD GPU via DirectML (local Windows development), or CPU (containerized/cloud deployment) — with no code changes. `requirements.txt` installs CPU-only PyTorch, so for a GPU install a CUDA build of PyTorch or `torch-directml` yourself.
 * **Hybrid Retrieval:** BM25 keyword search and `bge-large-en-v1.5` embeddings each return 20 chunks. Their rankings are fused, a cross-encoder reranks them, and the top 5 go to the model. [Measured below](#retrieval).
-* **Checked Citations and Refusals:** The model returns the numbers of the sources it used. Code drops invalid numbers, cites only what is left, and refuses if nothing is left or the documents don't contain the answer.
+* **Checked Citations and Refusals:** The model returns the numbers of the sources it used. Code drops invalid numbers, cites only what is left, and refuses if nothing is left. The model is told to refuse when the sources don't contain the answer, but it can still use the wrong passage (see Q28 [below](#answer-quality)).
 * **Follow-up Questions:** Chat history is stored with `SQLChatMessageHistory` (SQLite). A follow-up such as "does it affect performance?" is rewritten into one standalone question, which is used for both search and answering.
 * **Observability:** Full telemetry integration with **Langfuse**, tracking P95 latency, token usage, and trace paths for every user query.
 * **Tests and Evaluation:** Unit and retrieval tests run on every push. A 20-question [Ragas](#answer-quality) gate runs on request.
@@ -69,11 +69,12 @@ Faithfulness and answer relevancy never look at the reference answer, so a confi
 | Run | Faithfulness | Answer relevancy | Agrees with the reference | Failed judge scores |
 | :--- | :--- | :--- | :--- | :--- |
 | Original, 40 questions (`rag_core_dual.ipynb`) | 0.9412 | 0.9135 | not measured | 2 of 80 |
-| Current system, 40 questions, 24–25 December 2026 | 0.934 | 0.937 | 37 of 40 (0.925) | 0 of 120 |
+| Current system, 40 questions, 24–25 December 2026 | 0.934 | 0.937 | 37 of 40 (0.925) | 0 of 117 |
 
 * **The three wrong answers:** for Q27 and Q28 the search missed the evidence. The app refused Q27 (scored 0) and answered Q28 from the wrong section. For Q37 it had the evidence but left out the main reason.
-* 36 of 40 answers cite a labelled page.
-* **The judge is not perfectly steady.** Four answers were judged again for faithfulness and one moved from 1.00 to 0.75, so small differences mean little. The table keeps the first scores. Every answer and score is in [`evaluation/results/full.json`](evaluation/results/full.json).
+* The refused Q27 counts as 0 in all three columns without asking the judge, so 117 scores were judged, not 120.
+* 36 of 40 answers cite a labelled page. Q22 is one of the four that don't, but it is right: page 1 also has the answer, and only page 3 is labelled.
+* **The judge is not perfectly steady.** Four answers were judged again for faithfulness and one moved from 1.00 to 0.75, so small differences mean little. The table keeps the first scores; the repeats were a separate check and are not saved. Every answer and first score is in [`evaluation/results/full.json`](evaluation/results/full.json).
 
 The original run used `llama-3.1-8b-instant` both to answer and to judge itself. Groq shut that model down in August 2026, and the questions, retrieval and judge have changed since, so the two rows are not directly comparable. Both failed scores were for faithfulness, so 0.9412 is the average of 38 questions, not 40. Failed scores are now retried once and reported.
 
