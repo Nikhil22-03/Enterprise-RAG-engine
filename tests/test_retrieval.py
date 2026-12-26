@@ -1,5 +1,5 @@
 """The app's real retriever on the labelled questions. No LLM calls."""
-import shutil
+import hashlib
 
 import pytest
 
@@ -11,12 +11,19 @@ def test_bm25_tokens_ignore_case_and_punctuation():
     assert split_words("What is Multi-Head Attention?") == ["what", "is", "multi", "head", "attention"]
 
 
+def index_hash() -> str:
+    digest = hashlib.sha256()
+    for path in sorted((ROOT / INDEX_PATH).rglob("*")):
+        digest.update(path.relative_to(ROOT).as_posix().encode())
+        if path.is_file():
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 @pytest.fixture(scope="module")
-def ranks(tmp_path_factory):
-    # Chroma may write to an index when it opens it, so use a copy.
-    index = tmp_path_factory.mktemp("index") / "chroma"
-    shutil.copytree(ROOT / INDEX_PATH, index)
-    retriever = load_prebuilt_retriever(load_embedding_function(), index)
+def ranks():
+    before = index_hash()
+    retriever = load_prebuilt_retriever(load_embedding_function(), ROOT / INDEX_PATH)
     results = []
     for row in load_questions():
         docs = retriever.invoke(row["question"])
@@ -26,12 +33,13 @@ def ranks(tmp_path_factory):
              d.metadata["page"] + 1, d.metadata["start_index"], len(d.page_content))
             for d in docs
         ]))
+    assert index_hash() == before, "using the index changed the committed files"
     return results
 
 
 def test_retrieval_quality_does_not_drop(ranks):
     recall, rank = recall_at_k(ranks, 5), mrr_at_k(ranks, 5)
     print(f"recall@5={recall:.3f} mrr@5={rank:.3f}")
-    # Measured 0.925 and 0.775; the margin allows for one or two questions.
-    assert recall >= 0.875
-    assert rank >= 0.72
+    # Measured 0.950 and 0.778; the margin allows for one or two questions.
+    assert recall >= 0.90
+    assert rank >= 0.73

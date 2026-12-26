@@ -20,9 +20,10 @@ from time import sleep
 from groq import APIStatusError, RateLimitError
 from langchain_core.rate_limiters import InMemoryRateLimiter
 
+from answering import build_answerer
 from evaluation.evidence import ROOT, load_questions
 from evaluation.scores import Summary, fill_failed, is_failed, summarise
-from models import ANSWER_MODEL, JUDGE_MODEL, make_judge_llm
+from models import ANSWER_MODEL, JUDGE_MODEL, make_answer_llm, make_judge_llm
 from retrieval import INDEX_PATH
 
 # Ragas checks the answer against the retrieved text and the question, never the
@@ -216,6 +217,14 @@ def report(run: dict) -> str:
                       f"refused: {refused} of {len(rows)} (scored 0)"])
 
 
+def evaluation_answerer(state):
+    """The app's answerer without the fallback model, which would mix two models' answers.
+
+    It waits out Groq's per-minute limit, which the app does not do.
+    """
+    return build_answerer(make_answer_llm(max_retries=5), state.retriever, state.prompts)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ci-gate", action="store_true", help="Use the 20 CI questions instead of all 40.")
@@ -228,7 +237,7 @@ def main():
 
     with TestClient(app):
         try:
-            run = run_benchmark(load_questions(args.ci_gate), app.state.answerer, app.state.embedding_function, args.out)
+            run = run_benchmark(load_questions(args.ci_gate), evaluation_answerer(app.state), app.state.embedding_function, args.out)
         except LimitReached as error:
             raise SystemExit(f"Groq limit reached; progress is saved in {args.out}. Run again later.\n{error}")
     print(report(run))

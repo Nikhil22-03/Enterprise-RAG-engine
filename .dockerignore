@@ -11,4 +11,13 @@ notebooks/
 *.ipynb
 .pytest_cache/
 .DS_Store
-chat_memory.db
+*.db
+*.db-*
+.gitattributes
+.eval_cache/
+# Only needed to build the index or to test
+data/
+evaluation/
+tests/
+test_rag.py
+requirements-dev.txt

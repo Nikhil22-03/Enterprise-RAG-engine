@@ -8,7 +8,7 @@ import json
 from fastapi.testclient import TestClient
 
 from evaluation.evidence import load_questions
-from evaluation.run_ragas import LimitReached, report, run_benchmark, summaries
+from evaluation.run_ragas import LimitReached, evaluation_answerer, report, run_benchmark, summaries
 from evaluation.scores import gate_problems
 from main import app
 
@@ -19,7 +19,9 @@ def test_rag_regression_gate(tmp_path):
     path = tmp_path / "run.json"
     with TestClient(app):
         try:
-            run = run_benchmark(load_questions(ci_gate_only=True), app.state.answerer, app.state.embedding_function, path)
+            run = run_benchmark(
+                load_questions(ci_gate_only=True), evaluation_answerer(app.state), app.state.embedding_function, path
+            )
         except LimitReached as error:
             if not path.exists():  # stopped before the first answer
                 raise

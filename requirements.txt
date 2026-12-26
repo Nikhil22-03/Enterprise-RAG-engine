@@ -4,9 +4,8 @@
 # torch-directml + torchvision (Windows-only GPU path, replaced with CPU wheel).
 
 fastapi==0.136.1
+starlette==1.7.0
 uvicorn[standard]==0.47.0
-streamlit==1.57.0
-requests==2.34.2
 pydantic==2.13.4
 python-dotenv==1.2.2
 PyYAML==6.0.3
@@ -29,8 +28,9 @@ sentence-transformers==2.7.0
 # PDF parsing
 PyMuPDF==1.27.2.3
 
-# Chat memory (SQLChatMessageHistory)
+# Chat memory
 SQLAlchemy==2.0.49
+psycopg[binary]==3.3.11
 
 # Observability
 langfuse==4.6.1

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+import yaml
 from groq import APIStatusError, RateLimitError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
@@ -11,6 +12,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from evaluation import run_ragas
 from evaluation.run_ragas import LimitReached, add_answers, add_scores, load_run, summaries
 from evaluation.scores import gate_problems
+from models import make_answer_llm
 
 QUESTIONS = [{"id": i, "question": f"q{i}", "reference": f"r{i}",
               "evidence": [{"source": "a.pdf", "page": i, "quote": "x"}]} for i in (1, 2)]
@@ -130,6 +132,16 @@ def test_setup_errors_stop_the_run_instead_of_counting_as_failed_scores(monkeypa
     judge = run_ragas.make_judge(embeddings=None)
     with pytest.raises(APIStatusError):
         judge("correctness", {"question": "q", "reference": "r", "answer": "a"})
+
+
+def test_evaluation_waits_for_groq_and_never_uses_the_fallback(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "unit-test-placeholder")
+    made = []
+    monkeypatch.setattr(run_ragas, "make_answer_llm", lambda **options: made.append(options) or make_answer_llm(**options))
+    prompts = yaml.safe_load((run_ragas.ROOT / "prompts.yaml").read_text(encoding="utf-8"))
+    answerer = run_ragas.evaluation_answerer(SimpleNamespace(retriever=None, prompts=prompts))
+    assert made == [{"max_retries": 5}]
+    assert answerer.fallback_generator is None and answerer.fallback_resolver is None
 
 
 @pytest.fixture

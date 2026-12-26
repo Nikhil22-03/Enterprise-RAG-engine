@@ -1,6 +1,8 @@
 """Follow-ups, citations and refusals, with fake models and a fake retriever."""
 from pathlib import Path
 
+import groq
+import httpx
 import pytest
 import yaml
 from fastapi.testclient import TestClient
@@ -8,8 +10,8 @@ from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
 
-import main
-from answering import REFUSAL, Answerer, ModelAnswer, build_answerer
+import answering
+from answering import REFUSAL, Answerer, UnusableReply, ModelAnswer, build_answerer
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -123,17 +125,131 @@ def test_groq_is_asked_for_strict_json_and_the_reply_is_parsed():
     assert (reply.answer, reply.citations) == ("A.", ["LORA.pdf (Page 1)"])
 
 
-def test_ask_endpoint_resolves_a_follow_up_from_saved_history(monkeypatch, tmp_path):
-    monkeypatch.setenv("GROQ_API_KEY", "unit-test-placeholder")
-    monkeypatch.setattr(main, "load_embedding_function", lambda: None)
-    monkeypatch.setattr(main, "load_prebuilt_retriever", lambda *_: Fake(DOCS))
-    monkeypatch.setattr(main, "HISTORY_URL", f"sqlite:///{(tmp_path / 'chat.db').as_posix()}")
-    monkeypatch.setattr(main, "CallbackHandler", lambda: None)
+def test_ask_endpoint_resolves_a_follow_up_from_saved_history(offline_app):
     answerer, parts = build(ok([1]))
-    with TestClient(main.app) as client:
-        main.app.state.answerer = answerer
-        client.post("/ask", json={"session_id": "s1", "query": "What is LoRA?"}).raise_for_status()
-        body = client.post("/ask", json={"session_id": "s1", "query": "does it affect latency?"}).json()
-    assert body == {"answer": "LoRA adds no inference latency.", "citations": ["LORA.pdf (Page 1)"]}
+    with TestClient(offline_app, base_url="https://testserver") as client:
+        offline_app.state.answerer = answerer
+        client.post("/ask", json={"query": "What is LoRA?"}).raise_for_status()
+        body = client.post("/ask", json={"query": "does it affect latency?"}).json()
+    assert body == {"answer": "LoRA adds no inference latency.", "citations": ["LORA.pdf (Page 1)"], "refused": False}
     assert "What is LoRA?" in parts["resolver"].calls[0]["chat_history"]
     assert parts["resolver"].calls[0]["question"] == "does it affect latency?"
+
+
+GROQ_REQUEST = httpx.Request("POST", "https://example.invalid")
+GOOD_ANSWER = AIMessage('{"answerable": true, "answer": "A.", "sources": [1]}')
+
+
+def groq_error(error_type, code):
+    return error_type("model error", response=httpx.Response(code, request=GROQ_REQUEST), body=None)
+
+
+class ScriptedModel:
+    def __init__(self, resolver=(), generator=()):
+        self.responses = {"resolver": iter(resolver), "generator": iter(generator)}
+        self.calls = {"resolver": [], "generator": []}
+
+    def run(self, stage, value):
+        self.calls[stage].append(value)
+        result = next(self.responses[stage])
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    def __call__(self, value):
+        return self.run("resolver", value)
+
+    def bind(self, **kwargs):
+        return RunnableLambda(lambda value: self.run("generator", value))
+
+
+@pytest.fixture
+def prompts():
+    return yaml.safe_load((ROOT / "prompts.yaml").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("stage", ["resolver", "generator"])
+@pytest.mark.parametrize("failure,primary_calls", [
+    (groq.APIConnectionError(request=GROQ_REQUEST), 2),
+    (groq_error(groq.InternalServerError, 502), 2),
+    (groq.APITimeoutError(request=GROQ_REQUEST), 1),
+    (groq_error(groq.RateLimitError, 429), 1),
+    (groq_error(groq.BadRequestError, 400), 1),
+    (groq.APIError("model error", GROQ_REQUEST, body=None), 1),
+])
+def test_model_failures_retry_or_fall_back_by_type(monkeypatch, prompts, stage, failure, primary_calls):
+    waits = []
+    monkeypatch.setattr(answering, "sleep", waits.append)
+    good = {"resolver": [AIMessage("resolved")], "generator": [GOOD_ANSWER]}
+    primary = ScriptedModel(**(good | {stage: [failure] * primary_calls}))
+    fallback = ScriptedModel(**good)
+    timings = {}
+    reply = build_answerer(primary, Fake(DOCS), prompts, fallback).reply("follow-up", HISTORY, timings=timings)
+    assert reply.answer == "A."
+    assert len(primary.calls[stage]) == primary_calls
+    assert len(fallback.calls[stage]) == 1
+    other = "generator" if stage == "resolver" else "resolver"
+    assert len(primary.calls[other]) == 1 and fallback.calls[other] == []
+    assert len(waits) == primary_calls - 1
+    assert all(0 < wait < 1 for wait in waits)
+    assert set(timings) == {"resolve_seconds", "search_seconds", "generate_seconds"}
+
+
+@pytest.mark.parametrize("stage", ["resolver", "generator"])
+def test_successful_retry_stays_on_primary(monkeypatch, prompts, stage):
+    monkeypatch.setattr(answering, "sleep", lambda _: None)
+    good = {"resolver": [AIMessage("resolved")], "generator": [GOOD_ANSWER]}
+    primary = ScriptedModel(**(good | {stage: [groq.APIConnectionError(request=GROQ_REQUEST), *good[stage]]}))
+    fallback = ScriptedModel()
+    assert build_answerer(primary, Fake(DOCS), prompts, fallback).reply("follow-up", HISTORY).answer == "A."
+    assert len(primary.calls[stage]) == 2
+    assert fallback.calls == {"resolver": [], "generator": []}
+
+
+@pytest.mark.parametrize("message", [
+    AIMessage(""), AIMessage("invalid JSON"), AIMessage('{"answerable": true, "answer":'),
+    AIMessage('{"answerable": true, "answer": " ", "sources": [1]}'),
+    AIMessage(GOOD_ANSWER.content, response_metadata={"finish_reason": "length"}),
+])
+def test_invalid_or_cut_off_answer_goes_straight_to_fallback(prompts, message):
+    primary, fallback = ScriptedModel(generator=[message]), ScriptedModel(generator=[GOOD_ANSWER])
+    assert build_answerer(primary, Fake(DOCS), prompts, fallback).reply("question", []).answer == "A."
+    assert len(primary.calls["generator"]) == len(fallback.calls["generator"]) == 1
+
+
+def test_cut_off_resolution_goes_straight_to_fallback(prompts):
+    primary = ScriptedModel(resolver=[AIMessage("fragment", response_metadata={"finish_reason": "length"})],
+                            generator=[GOOD_ANSWER])
+    fallback = ScriptedModel(resolver=[AIMessage("complete question")])
+    assert build_answerer(primary, Fake(DOCS), prompts, fallback).reply("follow-up", HISTORY).question == "complete question"
+    assert len(primary.calls["resolver"]) == len(fallback.calls["resolver"]) == 1
+
+
+@pytest.mark.parametrize("stage", ["resolver", "generator"])
+def test_the_final_fallback_error_reaches_the_caller(prompts, stage):
+    failure = groq_error(groq.RateLimitError, 429)
+    final = groq_error(groq.BadRequestError, 400)
+    good = {"resolver": [AIMessage("resolved")], "generator": [GOOD_ANSWER]}
+    primary = ScriptedModel(**(good | {stage: [failure]}))
+    fallback = ScriptedModel(**{stage: [final]})
+    with pytest.raises(groq.BadRequestError) as caught:
+        build_answerer(primary, Fake(DOCS), prompts, fallback).reply("follow-up", HISTORY)
+    assert caught.value is final
+    assert len(primary.calls[stage]) == len(fallback.calls[stage]) == 1
+
+
+def test_primary_only_evaluation_preserves_rate_limit_error(prompts):
+    failure = groq_error(groq.RateLimitError, 429)
+    primary = ScriptedModel(generator=[failure])
+    with pytest.raises(groq.RateLimitError) as caught:
+        build_answerer(primary, Fake(DOCS), prompts).reply("question", [])
+    assert caught.value is failure
+    assert len(primary.calls["generator"]) == 1
+
+
+def test_empty_fallback_answer_is_a_failure(prompts):
+    primary = ScriptedModel(generator=[AIMessage("invalid JSON")])
+    fallback = ScriptedModel(generator=[AIMessage(GOOD_ANSWER.content, response_metadata={"finish_reason": "length"})])
+    with pytest.raises(UnusableReply):
+        build_answerer(primary, Fake(DOCS), prompts, fallback).reply("question", [])
+    assert len(primary.calls["generator"]) == len(fallback.calls["generator"]) == 1

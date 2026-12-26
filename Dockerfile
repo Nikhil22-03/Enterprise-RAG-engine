@@ -1,37 +1,28 @@
-# Enterprise RAG Engine — single-container deploy for HF Spaces (free tier)
-# Runs FastAPI (internal, port 8000) + Streamlit (exposed, port 7860) in one
-# container via start.sh. Chroma indexes must be pre-built with build_index.py
-# and copied into the image (see README for the "ship the index" step).
+# One container, one process: FastAPI serves both the API and the page.
+# Build the index first (build_index.py); the container only loads it.
 
 FROM python:3.10-slim
 
-# System deps: PyMuPDF and chromadb both need a working C toolchain at install time
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
+# uid 1000 is what Hugging Face Spaces runs as.
+RUN useradd --create-home --uid 1000 app
 WORKDIR /app
+RUN chown app /app
 
-# Install Python deps first for better layer caching
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# App code
-COPY . .
+USER app
 
-# HF Spaces requires world-writable dirs since the container runs as a
-# non-root user by default (uid 1000)
-RUN mkdir -p /app/chroma_db_large /app/data && \
-    chmod -R 777 /app
+# Download the two small models now, so the container starts without a network download.
+COPY retrieval.py device_utils.py ./
+RUN python -c "from huggingface_hub import snapshot_download as get; import retrieval as r; \
+[get(name, allow_patterns=['*.json', '*.txt', 'model.safetensors']) for name in (r.EMBEDDING_MODEL, r.RERANKER_MODEL)]"
+ENV HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 
-# HF Spaces free tier only exposes ONE port — Streamlit goes on it.
-# FastAPI stays internal on 8000, reached by Streamlit via localhost.
+# Named files only, so a local chat database or .env can never end up in the image.
+COPY answering.py main.py models.py request_safety.py storage.py prompts.yaml page.html start.sh ./
+COPY static static
+COPY chroma_db_large chroma_db_large
+
 EXPOSE 7860
-
-ENV PYTHONUNBUFFERED=1
-
-COPY start.sh /app/start.sh
-RUN chmod +x /app/start.sh
-
-CMD ["/app/start.sh"]
+CMD ["sh", "start.sh"]

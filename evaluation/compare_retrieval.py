@@ -16,11 +16,12 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from rank_bm25 import BM25Okapi
 
 from evaluation.evidence import ROOT, hit_rank, load_questions, mrr_at_k, page_texts, recall_at_k
-from retrieval import CHUNK_SEPARATORS, EMBEDDING_MODEL, RERANKER_MODEL, load_embedding_function, split_words
+from retrieval import (
+    CHUNK_SEPARATORS, EMBEDDING_MODEL, RERANK_POOL, RERANKER_MODEL, load_embedding_function, split_words,
+)
 
 SIZES = {"small": (400, 80), "large": (1200, 300)}
 POOL = 20  # results taken from each ranked list, as in the app
-RERANK_POOL = 40
 RRF_K = 60
 EMBED_BATCH = 64
 
