@@ -89,7 +89,7 @@ app.add_middleware(RequestMiddleware)
 app.mount("/static", StaticFiles(directory="static"))
 
 # Only these files can be downloaded, so a visitor can open a cited page.
-PAPERS = {path.name: path for path in Path("data").glob("*.pdf")}
+PAPERS = {path.name: path for path in Path("data").glob("*.pdf") if path.is_file()}
 
 PAGE_HEADERS = {
     # The page may only run its own script and talk to this server.

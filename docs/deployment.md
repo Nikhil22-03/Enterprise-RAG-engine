@@ -29,6 +29,8 @@ Put the PDFs directly in `data/`, not in subfolders, then rebuild the index:
 ```bash
 python build_index.py --force
 ```
+If you use Docker, build the image again and start a new container, because the PDFs and the index are copied into it.
+
 This splits each PDF into 1200-character chunks and saves the index to `chroma_db_large/`. It is a separate step because embedding is the slow part. A GPU helps: CUDA and AMD (through DirectML on Windows) are found automatically, but `requirements.txt` installs CPU-only PyTorch, so install a CUDA build or `torch-directml` yourself.
 
 Only index documents you trust: hidden text in a document can influence an answer ([measured here](evaluation.md#prompt-injection)). The benchmark questions are about the five papers, so new documents need new questions. Visitors can open every PDF in `data/`, because each source links to its page.

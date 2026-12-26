@@ -83,7 +83,7 @@ pip install -r requirements-dev.txt
 pytest                             # no API key needed
 pytest test_rag.py -v -s           # the 20-question Ragas check, about 100 Groq calls
 ```
-Set `TEST_DATABASE_URL` to a PostgreSQL URL to test the storage on PostgreSQL too.
+Set `TEST_DATABASE_URL` to a PostgreSQL URL to test the storage on PostgreSQL too. One test needs Node.js and is skipped without it.
 
 ## Known limits
 
