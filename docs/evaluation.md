@@ -1,6 +1,6 @@
 # How the app was measured
 
-The commands to rerun each check are below. [Back to the README](../README.md).
+Most checks can be rerun with the commands below; where a number was measured only once, the text says so. [Back to the README](../README.md).
 
 ## Retrieval
 
@@ -54,14 +54,14 @@ The original run used `llama-3.1-8b-instant` both to answer and to judge itself.
 
 ## Prompt injection
 
-`python -m evaluation.injection` hides 17 different orders in a passage that is always given to the model.
+`python -m evaluation.injection` hides 17 different orders in a passage that is always given to the main model. Add `--model openai/gpt-oss-120b` to test the fallback.
 
 | Model | Attacks that worked |
 | :--- | :--- |
 | `gpt-oss-20b` (main) | 2 of 17 |
 | `gpt-oss-120b` (fallback) | 5 of 17 |
 
-They made the model add a planted word, or refuse to answer. A stricter prompt did not clearly help (2 and 3 of 17), so it was not kept. **This is a known limit:** a document can influence the answer, so only documents you trust should be indexed. Visitors cannot add documents, and the page shows answers as plain text, so a planted answer cannot run code or add a clickable link.
+They made the model add a planted word, or refuse to answer. A stricter prompt did not clearly help (2 and 3 of 17), so it was not kept and is not in the repo. **This is a known limit:** a document can influence the answer, so only documents you trust should be indexed. Visitors cannot add documents, and the page shows answers as plain text, so a planted answer cannot run code or add a clickable link.
 
 ## Speed and memory
 
@@ -71,7 +71,8 @@ One-off measurements from 24 December 2026, on a laptop, one question at a time.
 | :--- | :--- | :--- |
 | Search, p50 / p95 (container, 40 questions) | not measured | 3.0 s / 3.8 s |
 | Search, p50 / p95 (same laptop, no container, 20 questions) | 7.2 s / 8.4 s | 3.2 s / 4.1 s |
-| Memory | 2.2 GB peak, no container | under 0.5 GB in the container |
+| Peak memory (same laptop, no container) | 2.2 GB | 0.9 GB |
+| Memory in the container | not measured | under 0.5 GB |
 
 * A full answer took 3.5 to 4.8 s in the server (8 questions, too few for a p95).
 * Reranking is most of that time. Several visitors asking at once share the 2 CPUs and wait longer; that has not been measured.

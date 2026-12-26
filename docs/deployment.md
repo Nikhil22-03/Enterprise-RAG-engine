@@ -2,7 +2,7 @@
 
 The app runs in one container. It is not online at the moment. [Back to the README](../README.md).
 
-**1. Build and run the image.** The search index is already in the repo; the container only loads it.
+**1. Build and run the image.** First copy `.env.example` to `.env` and put your Groq key in it. The search index is already in the repo; the container only loads it.
 ```bash
 docker build -t rag-engine .
 docker run --rm -p 7860:7860 --env-file .env rag-engine
@@ -16,7 +16,7 @@ Open `http://localhost:7860`. To use another local port, change the first number
 | `GROQ_API_KEY` | Needed to answer. |
 | `DATABASE_URL` | A PostgreSQL URL. Without it, chats and limits are lost when the container is replaced. |
 | `IP_HASH_KEY` | Any long random text. Without it, the network limit resets at every restart. |
-| `TRUSTED_PROXY_HOPS` | How many proxies sit in front of the app: usually 1 on a hosting platform. If it stays 0 behind a proxy, all visitors share one network limit and 40 questions block everyone. If it is too high, visitors can fake their address. |
+| `TRUSTED_PROXY_HOPS` | How many proxies sit in front of the app: usually 1 on a hosting platform. If it stays 0 behind a proxy, all visitors share one network limit and 40 questions block everyone. If it is too high, or if visitors can reach the app without going through the proxy, they can fake their address. |
 | `LANGFUSE_*` | Optional. |
 
 Run only one copy of the container: the limits are checked inside one process.
@@ -25,13 +25,13 @@ If you used an earlier version, delete your old local `chat_memory.db`: it holds
 
 ## Changing the documents
 
-Put the PDFs in `data/`, then rebuild the index:
+Put the PDFs directly in `data/`, not in subfolders, then rebuild the index:
 ```bash
 python build_index.py --force
 ```
 This splits each PDF into 1200-character chunks and saves the index to `chroma_db_large/`. It is a separate step because embedding is the slow part. A GPU helps: CUDA and AMD (through DirectML on Windows) are found automatically, but `requirements.txt` installs CPU-only PyTorch, so install a CUDA build or `torch-directml` yourself.
 
-Only index documents you trust: hidden text in a document can influence an answer ([measured here](evaluation.md#prompt-injection)). The benchmark questions are about the five papers, so new documents need new questions. Everything in `data/` can be opened by visitors, because each source links to its page.
+Only index documents you trust: hidden text in a document can influence an answer ([measured here](evaluation.md#prompt-injection)). The benchmark questions are about the five papers, so new documents need new questions. Visitors can open every PDF in `data/`, because each source links to its page.
 
 ## Limits and failures
 

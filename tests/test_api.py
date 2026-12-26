@@ -2,6 +2,8 @@ import asyncio
 import hmac
 import json
 import logging
+import shutil
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import BoundedSemaphore, Event
@@ -367,16 +369,31 @@ def test_page_only_allows_its_own_code(api):
     assert "innerHTML =" not in api.get("/static/app.js").text
 
 
-def test_every_paper_can_be_opened_and_has_a_name_on_the_page(api):
-    script = api.get("/static/app.js").text
-    papers = [path.name for path in Path("data").glob("*.pdf")]
-    assert len(papers) == 5
+def test_only_the_papers_can_be_downloaded(api):
+    papers = sorted(path.name for path in Path("data").glob("*.pdf"))
+    assert sorted(main.PAPERS) == papers and len(papers) == 5
     for name in papers:
         paper = api.get(f"/papers/{name}")
         assert paper.status_code == 200 and paper.headers["content-type"] == "application/pdf"
-        assert f'"{name}"' in script
-    assert api.get("/papers/../main.py").status_code == 404
-    assert api.get("/papers/%2e%2e/main.py").status_code == 404
+    for name in ("unknown.pdf", "main.py", "../main.py", "%2e%2e/main.py", "..%2fmain.py", "..%5cmain.py"):
+        assert api.get(f"/papers/{name}").status_code == 404
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_a_source_is_shown_as_a_link_to_its_page():
+    script = Path("static/app.js").read_text(encoding="utf-8")
+    code = script[script.index("const PAPERS"):script.index("// textContent, never innerHTML")]
+    sources = [f"{name} (Page 12)" for name in sorted(main.PAPERS)] + ["a b&c.pdf (Page 3)", "no page"]
+    code += f"""
+        globalThis.document = {{ createElement: (tag) => ({{ tag }}) }};
+        console.log(JSON.stringify({json.dumps(sources)}.map(sourceLink)));"""
+    links = json.loads(subprocess.run(["node", "-e", code], capture_output=True, check=True, encoding="utf-8").stdout)
+    assert [link["textContent"] for link in links[:5]] == [
+        f"{title}, page 12" for title in ("FlashAttention-2", "LoRA", "Llama 3", "Attention Is All You Need", "PyTorch 2")
+    ]
+    assert links[1] == {"tag": "a", "href": "/papers/LORA.pdf#page=12", "target": "_blank", "textContent": "LoRA, page 12"}
+    assert links[5]["href"] == "/papers/a%20b%26c.pdf#page=3" and links[5]["textContent"] == "a b&c.pdf, page 3"
+    assert links[6] == "no page"
 
 
 def test_history_is_reloaded_only_for_its_own_session(api):
