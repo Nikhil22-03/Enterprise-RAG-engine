@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import BoundedSemaphore, Event
 
 import groq
@@ -364,6 +365,18 @@ def test_page_only_allows_its_own_code(api):
         assert path in page.text and api.get(path).status_code == 200
     assert api.get("/static/index.html").status_code == 404  # it would lack these headers
     assert "innerHTML =" not in api.get("/static/app.js").text
+
+
+def test_every_paper_can_be_opened_and_has_a_name_on_the_page(api):
+    script = api.get("/static/app.js").text
+    papers = [path.name for path in Path("data").glob("*.pdf")]
+    assert len(papers) == 5
+    for name in papers:
+        paper = api.get(f"/papers/{name}")
+        assert paper.status_code == 200 and paper.headers["content-type"] == "application/pdf"
+        assert f'"{name}"' in script
+    assert api.get("/papers/../main.py").status_code == 404
+    assert api.get("/papers/%2e%2e/main.py").status_code == 404
 
 
 def test_history_is_reloaded_only_for_its_own_session(api):

@@ -86,6 +86,7 @@ app = FastAPI(
 )
 app.add_middleware(RequestMiddleware)
 app.mount("/static", StaticFiles(directory="static"))
+app.mount("/papers", StaticFiles(directory="data"))  # so a visitor can open a cited page
 
 PAGE_HEADERS = {
     # The page may only run its own script and talk to this server.

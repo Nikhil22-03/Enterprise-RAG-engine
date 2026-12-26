@@ -23,6 +23,7 @@ ENV HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
 COPY answering.py main.py models.py request_safety.py storage.py prompts.yaml page.html start.sh ./
 COPY static static
 COPY chroma_db_large chroma_db_large
+COPY data data
 
 EXPOSE 7860
 CMD ["sh", "start.sh"]
