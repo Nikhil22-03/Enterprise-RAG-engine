@@ -66,8 +66,8 @@ def build_store(chunks, persist_dir, embedding_function, force: bool):
     )
     client.close()  # Windows cannot move files that are still open
     old_dir = f"{persist_dir}.old"
-    shutil.rmtree(old_dir, ignore_errors=True)
-    if os.path.exists(persist_dir):
+    if os.path.exists(persist_dir):  # if not, a swap was interrupted and .old is the only good index
+        shutil.rmtree(old_dir, ignore_errors=True)
         os.replace(persist_dir, old_dir)
     try:
         os.replace(new_dir, persist_dir)

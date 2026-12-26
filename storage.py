@@ -101,9 +101,8 @@ class Storage:
             now = utcnow()
             cleanup(conn, now)
             if token and TOKEN.fullmatch(token):
-                touched = conn.execute(update(sessions).where(sessions.c.token_hash == token_hash(token))
-                                       .values(last_used_at=now))
-                if touched.rowcount:
+                query = select(sessions.c.token_hash).where(sessions.c.token_hash == token_hash(token))
+                if conn.scalar(query) is not None:
                     return token, False
             token = secrets.token_urlsafe(32)
             conn.execute(insert(sessions).values(token_hash=token_hash(token), created_at=now, last_used_at=now))
@@ -172,4 +171,6 @@ class Storage:
             if blocked:
                 return max(blocked, key=lambda limit: limit[1])
             conn.execute(insert(usage).values(token_hash=hashed, network=network, created_at=now))
+            # Only an accepted question restarts the 30 days, because only then is the cookie renewed.
+            conn.execute(update(sessions).where(sessions.c.token_hash == hashed).values(last_used_at=now))
             return None

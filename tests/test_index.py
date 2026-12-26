@@ -82,6 +82,21 @@ def test_a_failed_swap_puts_the_old_index_back(index, monkeypatch):
     assert stored_count(index) == 60
 
 
+def test_a_rebuild_after_an_interrupted_swap_keeps_the_only_good_index(index, monkeypatch):
+    real_replace = build_index.os.replace
+    real_replace(index, f"{index}.old")  # where an interrupted swap leaves it
+
+    def replace(source, target):
+        if str(source).endswith(".new"):
+            raise PermissionError("file in use")
+        real_replace(source, target)
+
+    monkeypatch.setattr(build_index.os, "replace", replace)
+    with pytest.raises(PermissionError):
+        build_index.build_store(chunks(5), str(index), EMBEDDINGS, force=False)
+    assert stored_count(index) == 60
+
+
 def test_only_force_replaces_an_existing_index(index):
     build_index.build_store(chunks(5), str(index), EMBEDDINGS, force=False)
     assert stored_count(index) == 60

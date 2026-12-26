@@ -89,16 +89,29 @@ def test_exchange_is_atomic(store):
     assert count(store, messages) == 0
 
 
-def test_expiry_uses_last_use_and_cascades_at_the_boundary(store, clock):
+def test_expiry_uses_the_last_question_and_cascades_at_the_boundary(store, clock):
     token, _ = store.open_session(None)
     store.save_exchange(token, "question", "answer")
     clock(days=29)
+    assert store.take_slot(token, "network") is None
+    clock(days=29)
     assert store.open_session(token) == (token, False)
-    clock(days=30)
+    clock(days=1)
     replacement, issued = store.open_session(token)
     assert issued and replacement != token
     assert count(store, sessions) == 1
     assert count(store, messages) == 0
+
+
+def test_a_question_over_the_limit_does_not_keep_the_chat_longer(store, clock):
+    token, _ = store.open_session(None)
+    clock(days=29)
+    for n in range(40):
+        assert store.take_slot(f"visitor{n}", "network") is None
+    assert store.open_session(token) == (token, False)
+    assert store.take_slot(token, "network") == ("network_day", 86400)
+    clock(days=1)  # the visitor's cookie expires now too, because a refusal does not renew it
+    assert store.open_session(token)[0] != token
 
 
 def test_startup_prunes_expired_rows_and_leaves_legacy_table_alone(store, url, clock):

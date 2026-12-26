@@ -31,20 +31,26 @@ function setBusy(busy) {
   clearButton.disabled = busy;
 }
 
+// One question or delete at a time across this browser's tabs, because they share one cookie.
+// Otherwise two first questions would start two chats, and one could no longer be deleted.
+function inTurn(send) {
+  return navigator.locks ? navigator.locks.request("chat", send) : send();  // only on https and localhost
+}
+
 async function ask(text) {
   if (!text || askButton.disabled) return;
   setBusy(true);
   addMessage("question", text);
   const waiting = addMessage("answer waiting", "Searching the papers…");
   try {
-    const response = await fetch("/ask", {
+    const response = await inTurn(() => fetch("/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query: text }),
-    });
+    }));
     const body = await response.json();
     if (response.ok) {
-      question.value = "";
+      if (question.value.trim() === text) question.value = "";  // keep a next question typed meanwhile
       addMessage("answer", body.answer, body.citations);
     } else {
       addMessage("answer error", body.detail);
@@ -85,7 +91,7 @@ for (const example of document.querySelectorAll(".example")) {
 clearButton.addEventListener("click", async () => {
   setBusy(true);
   try {
-    const response = await fetch("/session", { method: "DELETE" });
+    const response = await inTurn(() => fetch("/session", { method: "DELETE" }));
     if (!response.ok) throw new Error();
     messages.querySelectorAll(".message").forEach((message) => message.remove());
     intro.hidden = false;
