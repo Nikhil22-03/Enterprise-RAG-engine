@@ -4,7 +4,7 @@ Most checks can be rerun with the commands below; where a number was measured on
 
 ## Retrieval
 
-Measured on 40 questions, each labelled with the file, page and exact quotes that answer it ([`evaluation/questions.json`](../evaluation/questions.json)). Recall@5 is the share of questions whose answer is in the top 5 chunks (also called hit rate); a chunk must contain the whole labelled quote. MRR@5 is the average of 1/rank of that chunk, or 0 if it is not in the top 5. Three questions need two or three passages; they count from the rank where the last one is found.
+Measured on 40 questions, each labelled with the file, page and exact quotes that answer it ([`evaluation/questions.json`](../evaluation/questions.json)). Recall@5 is the share of questions whose labelled evidence is in the top 5 chunks (also called hit rate); a chunk must contain the whole labelled quote. MRR@5 is the average of 1/rank of that chunk, or 0 if it is not in the top 5. Three questions need two or three passages; they count from the rank where the last one is found.
 
 | Method (1200-character chunks) | Recall@5 | MRR@5 |
 | :--- | :--- | :--- |
@@ -45,14 +45,14 @@ Both sets measure the main model only, not the fallback. Faithfulness and answer
 | **Current search, 40 questions, 26–27 December 2026** | **0.934** | **0.935** | **38 of 40 (0.950)** | 0 of 117 |
 | Current search, the 20 CI gate questions [on GitHub](https://github.com/Nikhil22-03/Enterprise-RAG-engine/actions/runs/51910711433), 26 December 2026 | 0.917 | 0.952 | 19 of 20 (0.950) | 0 of 60 |
 
-* **The two wrong answers:** for Q28 (how Llama 3 removes duplicate web data) the search missed the paragraph, so the app refused. For Q37 (why `torch.jit.trace` is unsound) it had the evidence but left out the main reason: the trace follows only the path taken by the example input.
+* **The two wrong answers:** for Q28 (how Llama 3 removes duplicate web data) the search missed the paragraph, and the model refused to answer. For Q37 (why `torch.jit.trace` is unsound) it had the evidence but left out the main reason, that the trace follows only the path taken by the example input. It also gave an example that the paper uses for a different tool, `torch.fx.symbolic_trace`.
 * The refused Q28 counts as 0 in all three columns without asking the judge, so 117 scores were judged, not 120.
-* **37 of 40 answers cite a labelled page.** The other three are Q28, which was refused; Q22, which is right, because page 1 also has the answer and only page 3 is labelled; and Q10, which is right but badly cited: its main sentence comes from page 4, and it cites pages 2 and 5.
-* **Switching to `bge-small` made no clear difference to the answers.** The earlier search got Q27, Q28 and Q37 wrong; the current one gets Q27 right. The equal faithfulness is a coincidence: four questions changed, and the changes cancel out.
+* **37 of 40 answers cite a labelled page.** The other three are Q28, which was refused; Q22, which is right, because page 1 also has the answer and only page 3 is labelled; and Q10, which the judge marked correct, but whose main sentence comes from page 4 while it cites pages 2 and 5.
+* **Switching to `bge-small` made no clear difference to the answers.** The earlier search got Q27, Q28 and Q37 wrong; the current one gets Q27 right, and refuses Q28 instead of answering it from the wrong section. The equal faithfulness is a coincidence: four questions changed, and the changes cancel out.
 * **Scores move between runs.** The same 20 CI questions scored 0.917 / 0.952 / 19 of 20 on GitHub and 0.925 / 0.956 / 20 of 20 inside the 40-question run. The judge isn't perfectly steady either: in the earlier run, four answers were judged again for faithfulness and one moved from 1.00 to 0.75. Small differences mean little.
 * Every answer and score from the current 40-question run is in [`evaluation/results/full.json`](../evaluation/results/full.json). The earlier run is [in the history](https://github.com/Nikhil22-03/Enterprise-RAG-engine/blob/f9839b674102b76023748e40532901c94210d3b3/evaluation/results/full.json). The GitHub check saves only totals.
 
-The original run used `llama-3.1-8b-instant` both to answer and to judge itself. Groq shut that model down in August 2026, and the questions, retrieval and judge have changed since, so the first row is not directly comparable with the others. Both failed scores were for faithfulness, so 0.9412 is the average of 38 questions, not 40. Failed scores are now retried once and reported.
+The original run used `llama-3.1-8b-instant` both to answer and to judge itself. Groq shut that model down for free and developer accounts in August 2026, and the questions, retrieval and judge have changed since, so the first row is not directly comparable with the others. Both failed scores were for faithfulness, so 0.9412 is the average of 38 questions, not 40. Failed scores are now retried once and reported.
 
 ## Prompt injection
 

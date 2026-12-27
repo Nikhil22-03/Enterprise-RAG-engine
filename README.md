@@ -12,7 +12,7 @@ Ask questions about five deep learning papers and get answers with links to the 
 
 | | Result |
 | :--- | :--- |
-| Right passage in the top 5 | **38 of 40** questions (embeddings alone: 31 of 40) |
+| Labelled passage in the top 5 | **38 of 40** questions (embeddings alone: 31 of 40) |
 | Answers that agree with the reference | **38 of 40** questions |
 | Faithfulness / answer relevancy (Ragas, judged by a different model) | **0.934 / 0.935** |
 | Search time on 2 CPUs | **3.0 s** typical, 3.8 s at the 95th percentile |
@@ -41,7 +41,7 @@ One FastAPI process serves the page, the API and the search, in one Docker conta
 
 ## Decisions worth explaining
 
-* **Keywords and embeddings, then a reranker.** Embeddings alone found the right passage for 31 of 40 questions, both together for 35, and with the reranker for 38.
+* **Keywords and embeddings, then a reranker.** Embeddings alone found the labelled passage for 31 of 40 questions, both together for 35, and with the reranker for 38.
 * **The code checks the citations.** The model returns the numbers of the sources it used. Code drops invalid numbers and refuses to answer if none are left. Page names come from the search results, not from the model, so every citation is a real page. It does not prove that the page supports the answer.
 * **A smaller embedding model.** `bge-small` with 15 passages reranked scores about the same as `bge-large` with up to 40 (0.950 against 0.925 recall@5), and searches in less than half the time on the same laptop.
 * **A different model does the judging.** The first version of this project let the answering model grade itself. Now `gpt-oss-20b` answers and `qwen3.8-27b` judges.
@@ -88,7 +88,7 @@ Set `TEST_DATABASE_URL` to a PostgreSQL URL to test the storage on PostgreSQL to
 ## Known limits
 
 * **It is not online and has no real users.** It was measured on a laptop, one question at a time, not with many visitors at once.
-* **It checks that a cited page was found, not that the page supports every sentence.** An answer can still come from the wrong passage, and in the 40-question test one correct answer cited two related pages instead of the page its main sentence came from.
+* **It checks that a cited page was found, not that the page supports every sentence.** An answer can still come from the wrong passage, and in the 40-question test one answer cited two related pages instead of the page its main sentence came from.
 * **Hidden text in a document can influence an answer:** 2 of 17 test attacks worked on the main model and 5 of 17 on the fallback. Visitors cannot add documents, so only index ones you trust.
 * **Groq's free plan allows about 50 to 80 questions a day.**
 
