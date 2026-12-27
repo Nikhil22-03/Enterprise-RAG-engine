@@ -3,6 +3,7 @@ import math
 import os
 import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 from threading import BoundedSemaphore
 from typing import Annotated
 
@@ -87,6 +88,9 @@ app = FastAPI(
 app.add_middleware(RequestMiddleware)
 app.mount("/static", StaticFiles(directory="static"))
 
+# Only these files can be downloaded, so a visitor can open a cited page.
+PAPERS = {path.name: path for path in Path("data").glob("*.pdf") if path.is_file()}
+
 PAGE_HEADERS = {
     # The page may only run its own script and talk to this server.
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; "
@@ -131,6 +135,13 @@ async def invalid_request(request: Request, error: RequestValidationError):
 @app.get("/", include_in_schema=False)
 def page():
     return FileResponse("page.html", headers=PAGE_HEADERS)
+
+
+@app.get("/papers/{name}", include_in_schema=False)
+def paper(name: str):
+    if name not in PAPERS:
+        raise HTTPException(status_code=404, detail="Not found.")
+    return FileResponse(PAPERS[name], headers={"X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/health")

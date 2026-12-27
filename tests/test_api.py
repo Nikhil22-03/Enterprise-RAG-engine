@@ -2,7 +2,10 @@ import asyncio
 import hmac
 import json
 import logging
+import shutil
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import BoundedSemaphore, Event
 
 import groq
@@ -364,6 +367,37 @@ def test_page_only_allows_its_own_code(api):
         assert path in page.text and api.get(path).status_code == 200
     assert api.get("/static/index.html").status_code == 404  # it would lack these headers
     assert "innerHTML =" not in api.get("/static/app.js").text
+
+
+def test_only_the_papers_can_be_downloaded(api, monkeypatch):
+    papers = sorted(path.name for path in Path("data").glob("*.pdf"))
+    assert sorted(main.PAPERS) == papers and len(papers) == 5
+    for name in papers:
+        paper = api.get(f"/papers/{name}")
+        assert paper.status_code == 200 and paper.headers["content-type"] == "application/pdf"
+    for name in ("unknown.pdf", "main.py", "../main.py", "%2e%2e/main.py", "..%2fmain.py", "..%5cmain.py"):
+        assert api.get(f"/papers/{name}").status_code == 404
+    monkeypatch.delitem(main.PAPERS, "LORA.pdf")  # a file that is in data/ but not on the list
+    assert api.get("/papers/LORA.pdf").status_code == 404
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_a_source_is_shown_as_a_link_to_its_page():
+    script = Path("static/app.js").read_text(encoding="utf-8")
+    code = script[script.index("const PAPERS"):script.index("function setBusy")]
+    sources = [f"{name} (Page 12)" for name in sorted(main.PAPERS)] + ["a b&c.pdf (Page 3)", "no page"]
+    code += f"""
+        const element = (tag) => ({{ tag, children: [], append(child) {{ this.children.push(child); }}, scrollIntoView() {{}} }});
+        const document = {{ createElement: element }}, intro = {{}}, messages = element("main");
+        const [list] = addMessage("answer", "text", {json.dumps(sources)}).children;
+        console.log(JSON.stringify(list.children.map((item) => item.children[0])));"""
+    links = json.loads(subprocess.run(["node", "-e", code], capture_output=True, check=True, encoding="utf-8").stdout)
+    assert [link["textContent"] for link in links[:5]] == [
+        f"{title}, page 12" for title in ("FlashAttention-2", "LoRA", "Llama 3", "Attention Is All You Need", "PyTorch 2")
+    ]
+    assert (links[1]["tag"], links[1]["href"], links[1]["target"]) == ("a", "/papers/LORA.pdf#page=12", "_blank")
+    assert links[5]["href"] == "/papers/a%20b%26c.pdf#page=3" and links[5]["textContent"] == "a b&c.pdf, page 3"
+    assert links[6] == "no page"
 
 
 def test_history_is_reloaded_only_for_its_own_session(api):

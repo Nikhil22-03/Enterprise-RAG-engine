@@ -5,6 +5,26 @@ const question = document.querySelector("#question");
 const askButton = form.querySelector("button");
 const clearButton = document.querySelector("#clear");
 
+// The papers' names. Any other document is shown by its file name.
+const PAPERS = {
+  "FlashAttention2.pdf": "FlashAttention-2",
+  "LORA.pdf": "LoRA",
+  "Llama3.pdf": "Llama 3",
+  "NIPS-2017-attention-is-all-you-need-Paper.pdf": "Attention Is All You Need",
+  "pytorch2-2.pdf": "PyTorch 2",
+};
+
+// "LORA.pdf (Page 2)" becomes a link that opens the paper at that page.
+function sourceLink(citation) {
+  const [, file, page] = citation.match(/^(.+) \(Page (\d+)\)$/) ?? [];
+  if (!file) return citation;
+  const link = document.createElement("a");
+  link.href = `/papers/${encodeURIComponent(file)}#page=${page}`;
+  link.target = "_blank";
+  link.textContent = `${PAPERS[file] ?? file}, page ${page}`;
+  return link;
+}
+
 // textContent, never innerHTML: an answer must not be able to add HTML to the page.
 function addMessage(kind, text, citations = []) {
   intro.hidden = true;
@@ -16,7 +36,7 @@ function addMessage(kind, text, citations = []) {
     list.className = "sources";
     for (const citation of citations) {
       const item = document.createElement("li");
-      item.textContent = citation;
+      item.append(sourceLink(citation));
       list.append(item);
     }
     box.append(list);

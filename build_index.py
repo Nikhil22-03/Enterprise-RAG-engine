@@ -35,7 +35,7 @@ def load_and_split_docs():
         )
 
     logger.info("Loading PDFs with PyMuPDF...")
-    loader = DirectoryLoader(DATA_DIR, glob="**/*.pdf", loader_cls=PyMuPDFLoader)
+    loader = DirectoryLoader(DATA_DIR, glob="*.pdf", loader_cls=PyMuPDFLoader)  # no subfolders: sources are cited by file name
     docs = loader.load()
     if not docs:
         raise ValueError(f"No PDF pages parsed from '{DATA_DIR}'. Check the files there.")
