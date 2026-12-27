@@ -42,13 +42,15 @@ Both sets measure the main model only, not the fallback. Faithfulness and answer
 | :--- | :--- | :--- | :--- | :--- |
 | Original, 40 questions ([`rag_core_dual.ipynb`](../rag_core_dual.ipynb)) | 0.9412 | 0.9135 | not measured | 2 of 80 |
 | Before the switch to `bge-small`, 40 questions, 24–25 December 2026 | 0.934 | 0.937 | 37 of 40 (0.925) | 0 of 117 |
-| Current search, the 20 CI gate questions, 26 December 2026 | 0.917 | 0.952 | 19 of 20 (0.950) | 0 of 60 |
+| **Current search, 40 questions, 26–27 December 2026** | **0.934** | **0.935** | **38 of 40 (0.950)** | 0 of 117 |
+| Current search, the 20 CI gate questions [on GitHub](https://github.com/Nikhil22-03/Enterprise-RAG-engine/actions/runs/51910711433), 26 December 2026 | 0.917 | 0.952 | 19 of 20 (0.950) | 0 of 60 |
 
-* **The current search has only had the 20-question check**, which [passed on GitHub](https://github.com/Nikhil22-03/Enterprise-RAG-engine/actions/runs/51910711433). On the same 20 questions the earlier search scored 0.925 / 0.923 / 19 of 20, so switching to `bge-small` and reranking 15 results made no clear difference. That run saves only the totals, not each answer.
-* **The three wrong answers in the 40-question run:** for Q27 and Q28 the search missed the evidence. The app refused Q27 (scored 0) and answered Q28 from the wrong section. For Q37 it had the evidence but left out the main reason.
-* The refused Q27 counts as 0 in all three columns without asking the judge, so 117 scores were judged, not 120.
-* In that run, 36 of 40 answers cite a labelled page. Q22 is one of the four that don't, but it is right: page 1 also has the answer, and only page 3 is labelled.
-* **The judge is not perfectly steady.** Four answers were judged again for faithfulness and one moved from 1.00 to 0.75, so small differences mean little. The table keeps the first scores; the repeats were a separate check and are not saved. Every answer and first score from the 40-question run is in [`evaluation/results/full.json`](../evaluation/results/full.json).
+* **The two wrong answers:** for Q28 (how Llama 3 removes duplicate web data) the search missed the paragraph, so the app refused. For Q37 (why `torch.jit.trace` is unsound) it had the evidence but left out the main reason: the trace follows only the path taken by the example input.
+* The refused Q28 counts as 0 in all three columns without asking the judge, so 117 scores were judged, not 120.
+* **37 of 40 answers cite a labelled page.** The other three are Q28, which was refused; Q22, which is right, because page 1 also has the answer and only page 3 is labelled; and Q10, which is right but badly cited: its main sentence comes from page 4, and it cites pages 2 and 5.
+* **Switching to `bge-small` made no clear difference to the answers.** The earlier search got Q27, Q28 and Q37 wrong; the current one gets Q27 right. The equal faithfulness is a coincidence: four questions changed, and the changes cancel out.
+* **Scores move between runs.** The same 20 CI questions scored 0.917 / 0.952 / 19 of 20 on GitHub and 0.925 / 0.956 / 20 of 20 inside the 40-question run. The judge isn't perfectly steady either: in the earlier run, four answers were judged again for faithfulness and one moved from 1.00 to 0.75. Small differences mean little.
+* Every answer and score from the current 40-question run is in [`evaluation/results/full.json`](../evaluation/results/full.json). The earlier run is [in the history](https://github.com/Nikhil22-03/Enterprise-RAG-engine/blob/f9839b674102b76023748e40532901c94210d3b3/evaluation/results/full.json). The GitHub check saves only totals.
 
 The original run used `llama-3.1-8b-instant` both to answer and to judge itself. Groq shut that model down in August 2026, and the questions, retrieval and judge have changed since, so the first row is not directly comparable with the others. Both failed scores were for faithfulness, so 0.9412 is the average of 38 questions, not 40. Failed scores are now retried once and reported.
 

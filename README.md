@@ -13,8 +13,8 @@ Ask questions about five deep learning papers and get answers with links to the 
 | | Result |
 | :--- | :--- |
 | Right passage in the top 5 | **38 of 40** questions (embeddings alone: 31 of 40) |
-| Answers that agree with the reference | **19 of 20** questions |
-| Faithfulness / answer relevancy (Ragas, judged by a different model) | **0.917 / 0.952** |
+| Answers that agree with the reference | **38 of 40** questions |
+| Faithfulness / answer relevancy (Ragas, judged by a different model) | **0.934 / 0.935** |
 | Search time on 2 CPUs | **3.0 s** typical, 3.8 s at the 95th percentile |
 | Memory | **under 0.5 GB** in the container |
 | Automatic tests | **215** pass on every push, with chat storage tested on both SQLite and PostgreSQL |
@@ -88,7 +88,7 @@ Set `TEST_DATABASE_URL` to a PostgreSQL URL to test the storage on PostgreSQL to
 ## Known limits
 
 * **It is not online and has no real users.** It was measured on a laptop, one question at a time, not with many visitors at once.
-* **It checks that a cited page was found, not that the page supports every sentence.** An answer can still come from the wrong passage.
+* **It checks that a cited page was found, not that the page supports every sentence.** An answer can still come from the wrong passage, and in the 40-question test one correct answer cited two related pages instead of the page its main sentence came from.
 * **Hidden text in a document can influence an answer:** 2 of 17 test attacks worked on the main model and 5 of 17 on the fallback. Visitors cannot add documents, so only index ones you trust.
 * **Groq's free plan allows about 50 to 80 questions a day.**
 
