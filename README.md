@@ -105,3 +105,7 @@ Set `TEST_DATABASE_URL` to a PostgreSQL URL to test the storage on PostgreSQL to
 | `evaluation/`, `test_rag.py` | The 40 labelled questions, the measuring code and saved results |
 | `tests/` | Unit and search tests |
 | `rag_core_dual.ipynb` | The first version of the project |
+
+## Licence
+
+My work in this repo is under the [MIT licence](LICENSE). It does not cover the five papers in `data/`, or text copied from them, such as in the search index, the evaluation files and the notebook's saved output. Those stay under their owners' terms. The libraries and the two downloaded models also keep their own licences; PyMuPDF, which reads the PDFs, is AGPL 3.0 or commercial.
