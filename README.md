@@ -24,15 +24,15 @@ The search settings were chosen on these same questions, so expect slightly lowe
 ## How it works
 
 ```mermaid
-flowchart LR
-    Q["Question"] --> R["Rewrite follow-ups<br/>as full questions"]
-    R --> B["BM25<br/>keywords"]
-    R --> E["bge-small<br/>embeddings"]
+flowchart TD
+    Q["Question"] --> R["Rewrite follow-ups as full questions"]
+    R --> B["BM25 keywords"]
+    R --> E["bge-small embeddings"]
     B --> F["Merge rankings"]
     E --> F
-    F --> C["Cross-encoder<br/>reranks the best 15"]
-    C --> M["Groq model answers<br/>from the top 5"]
-    M --> V{"Answer found, with<br/>valid source numbers?"}
+    F --> C["Cross-encoder reranks the best 15"]
+    C --> M["Groq model answers from the top 5"]
+    M --> V["Answer found, with valid source numbers?"]
     V -->|yes| A["Answer with page links"]
     V -->|no| N["Says it cannot answer"]
 ```
